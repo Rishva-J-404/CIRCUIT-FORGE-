@@ -1,0 +1,110 @@
+{
+  "$schema": "https://tr.designtokens.org/format/",
+  "meta": {
+    "source": "Observed clean-room visual sampling & DOM boundingBox measurements of EveryCircuit web UI (2026-12-08)",
+    "note": "Exact hex values sampled from captured viewport PNGs; layout measurements via Playwright boundingBox (CSS px)."
+  },
+  "color": {
+    "canvas": {
+      "background": "#000000",
+      "gridMinorDot": "#141414",
+      "gridMajorTick": "#232323",
+      "selection": "#FFFF00",
+      "probeAccentVoltage": "#8080FF",
+      "probeAccentCurrent": "#40EA40"
+    },
+    "shell": {
+      "navbarBackground": "#22272C",
+      "subbarBackground": "#22272C",
+      "sidebarBackground": "#17181B",
+      "inputBackground": "#111214",
+      "inputBorder": "#2E353C",
+      "inputFocusBorder": "#043AA3",
+      "inputFocusTextHighlight": "#719DBA",
+      "buttonBackground": "#3A3F4C",
+      "buttonBorder": "#4C5465",
+      "scopeStatsBarBackground": "#1C1C1C",
+      "scopeStatsHeaderDivider": "#232323",
+      "rotaryDialRing": "#2C2C2C",
+      "rotaryDialCore": "#141414",
+      "rotaryDialPointer": "#FFFF00",
+      "textPrimary": "#E6E8EB",
+      "textSecondary": "#8E94A0"
+    },
+    "simulation": {
+      "voltagePositive": "#40EA40",
+      "voltageNeutral": "#595959",
+      "voltageNegative": "#8080FF",
+      "nodeLabel": "#8080FF",
+      "currentDot": "#40EA40",
+      "ledGlowCore": "#24FF00",
+      "logicHigh": "#40EA40",
+      "logicLow": "#595959",
+      "logicFloatingZ": "#8E94A0",
+      "logicErrorX": "#FF4D4F"
+    },
+    "scope": {
+      "tracePalette": [
+        "#8080FF",
+        "#40EA40",
+        "#FFA726",
+        "#EF5350",
+        "#26C6DA",
+        "#AB47BC"
+      ],
+      "axisGrid": "#1C1C1C",
+      "timebasePillBackground": "#2C2C2C",
+      "timebasePillText": "#E6E8EB"
+    }
+  },
+  "typography": {
+    "fontFamilyUi": "'Montserrat', system-ui, -apple-system, sans-serif",
+    "fontFamilyMono": "'JetBrains Mono', ui-monospace, SFMono-Regular, monospace",
+    "weights": {
+      "regular": 400,
+      "bold": 700
+    },
+    "sizesPx": {
+      "topbarAction": 13,
+      "panelHeader": 13,
+      "categoryHeader": 12,
+      "parameterLabel": 12,
+      "parameterValue": 12,
+      "scopeAxis": 11,
+      "scopeStats": 11,
+      "canvasNodeLabel": 12
+    }
+  },
+  "layout": {
+    "topNavbarHeightPx": 42.8,
+    "accordionSubbarHeightPx": 30.8,
+    "bottomActionBarHeightPx": 36,
+    "leftPaletteExpandedWidthPx": 190.8,
+    "leftPaletteTitleHeightPx": 26,
+    "searchInputHeightPx": 30,
+    "parameterCardWidthDesktopPx": 208,
+    "parameterCardWidthMobilePx": 146.3,
+    "actionButtonSizePx": 30,
+    "actionButtonPitchPx": 40,
+    "actionButtonGapPx": 10,
+    "paletteIconSizePx": 22,
+    "paletteIntraCategoryGapPx": 12,
+    "paletteInterCategoryGapPx": 16.8,
+    "waveformChoiceButtonSizePx": 26,
+    "rotaryDialDiameterPx": 105,
+    "touchTargetMinMobilePx": 44
+  },
+  "radii": {
+    "buttonPx": 4,
+    "inputPx": 4,
+    "pillPx": 9999,
+    "floatingPanelPx": 6
+  },
+  "animation": {
+    "currentDotRadiusPx": 2.5,
+    "currentDotSpacingPx": 16,
+    "ledHaloBlurPx": 18,
+    "scopeTargetFps": 60,
+    "rotaryDragStepDegrees": 15
+  }
+}
