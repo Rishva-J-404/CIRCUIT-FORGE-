@@ -1,0 +1,67 @@
+:root {
+  --cf-canvas-bg: #000000;
+  --cf-grid-dot: #141414;
+  --cf-grid-major: #232323;
+  --cf-selection: #ffff00;
+
+  --cf-navbar-bg: #22272c;
+  --cf-subbar-bg: #22272c;
+  --cf-sidebar-bg: #17181b;
+  --cf-input-bg: #111214;
+  --cf-input-border: #2e353c;
+  --cf-input-focus-border: #043aa3;
+  --cf-input-focus-highlight: #719dba;
+  --cf-btn-bg: #3a3f4c;
+  --cf-btn-border: #4c5465;
+  --cf-scope-stats-bg: #1c1c1c;
+  --cf-divider: #232323;
+  --cf-dial-ring: #2c2c2c;
+  --cf-dial-core: #141414;
+  --cf-dial-pointer: #ffff00;
+
+  --cf-text-primary: #e6e8eb;
+  --cf-text-secondary: #8e94a0;
+
+  --cf-sig-high: #40ea40;
+  --cf-sig-low: #595959;
+  --cf-sig-neg: #8080ff;
+  --cf-sig-z: #8e94a0;
+  --cf-sig-error: #ff4d4f;
+  --cf-led-glow: #24ff00;
+
+  --cf-font-ui: 'Montserrat', system-ui, -apple-system, sans-serif;
+  --cf-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --cf-navbar-h: 42px;
+  --cf-subbar-h: 32px;
+  --cf-bottombar-h: 36px;
+  --cf-sidebar-w: 204px;
+  --cf-radius-sm: 4px;
+  --cf-radius-md: 6px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--cf-canvas-bg);
+  color: var(--cf-text-primary);
+  font-family: var(--cf-font-ui);
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  color: inherit;
+}

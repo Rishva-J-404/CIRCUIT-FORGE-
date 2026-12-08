@@ -11,7 +11,7 @@
 - [x] User approves unified architecture plan, M1–M7 scope, and final app name ("CircuitForge")
 
 ## Phase 4 (Milestones — Commit After Each)
-- [ ] **M1**: Vite/React/TS scaffold, Canvas2D dot grid, pan/zoom, orthogonal wire routing/splitting, palette + mobile drawer, EveryCircuit property card + Analog Rotary Dial, Undo/Redo
+- [x] **M1**: Vite/React/TS scaffold, Canvas2D dot grid, pan/zoom, orthogonal wire routing/splitting, palette + mobile drawer, EveryCircuit property card + Analog Rotary Dial, Undo/Redo
 - [ ] **M2**: Web Worker MNA + NR + BE/Trap solver, analog components, voltage colors, current dot animation, LED glow halos, oscilloscope with draggable probes & stats table
 - [ ] **M3**: Event-driven 4-state `1..64`-bit digital engine + full Logisim catalog (`Wiring`, `Gates`, `Plexers`, `Arithmetic`, `FPArithmetic`, `BFH`, `Memory`, `I/O`, `85x 74xx TTL`, `BLIF`) with rotary/choice properties & glowing displays
 - [ ] **M4**: Mixed-signal Schmitt ADC + Thevenin DAC bridges, breakpoint sync, unified scope, mixed-signal demo circuits (`RC -> Schmitt -> Counter -> 7-Seg`, etc.)
