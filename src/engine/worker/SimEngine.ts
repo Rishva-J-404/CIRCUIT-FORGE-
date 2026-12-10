@@ -1,7 +1,9 @@
 import { CircuitDocument, ProbeChannel } from '@/core/types';
 import { COMPONENT_DEF_MAP, resolveInstancePins } from '@/registry/componentCatalog';
 import { AnalogSnapshot, AnalogSolver } from '@/engine/analog/AnalogSolver';
+import { MixedBridge } from '@/engine/bridge/MixedBridge';
 import { DigitalSolver, DigitalWireState } from '@/engine/digital/DigitalSolver';
+import { isFullyDefined } from '@/engine/digital/LogicValue';
 import { CompiledNetlist, compileNetlist } from '@/engine/netlist/compileNetlist';
 import { computeWireSegmentCurrents } from '@/engine/netlist/wireCurrents';
 
@@ -47,6 +49,7 @@ export class SimEngine {
   private analogSolver: AnalogSolver | null = null;
   private lastAnalogSnap: AnalogSnapshot | null = null;
   private digitalSolver = new DigitalSolver({ resolvePins: resolveInstancePins });
+  private bridge: MixedBridge | null = null;
   private digitalClockAccumSec = 0;
 
   private topologySig = '';
@@ -62,6 +65,19 @@ export class SimEngine {
     return this.scopeWindowSec;
   }
 
+  private settleInitialMixed(): void {
+    if (!this.doc || !this.analogSolver || !this.netlist || !this.bridge) return;
+    for (let pass = 0; pass < 3; pass++) {
+      this.digitalSolver.propagate();
+      const stamps = this.bridge.buildDacStamps(this.digitalSolver, this.doc.thresholds);
+      this.analogSolver.setDacStamps(stamps);
+      this.lastAnalogSnap = this.analogSolver.solveDC();
+      const changed = this.bridge.syncAnalogToDigital(this.lastAnalogSnap.nodeVoltages, this.digitalSolver);
+      if (!changed) break;
+    }
+    this.digitalSolver.propagate();
+  }
+
   public setDocument(nextDoc: CircuitDocument): SimFrameSnapshot {
     const nextSig = this.computeTopologySignature(nextDoc);
     this.doc = structuredClone(nextDoc);
@@ -70,28 +86,36 @@ export class SimEngine {
       this.topologySig = nextSig;
       this.netlist = compileNetlist(this.doc, COMPONENT_DEF_MAP);
       this.analogSolver = new AnalogSolver(this.netlist, this.doc.components);
-      this.lastAnalogSnap = this.analogSolver.solveDC();
+      this.bridge = new MixedBridge(this.doc, this.netlist, COMPONENT_DEF_MAP, resolveInstancePins);
       this.digitalClockAccumSec = 0;
       this.digitalSolver.setDocument(this.doc);
-      this.digitalSolver.propagate();
+      this.settleInitialMixed();
       this.history = [];
-      this.recordScopePoint(this.lastAnalogSnap);
+      if (this.lastAnalogSnap) this.recordScopePoint(this.lastAnalogSnap);
     } else {
-      // Parameter-only edit: update component objects in place without resetting reactive/sequential state
       const compMap = new Map(this.doc.components.map((c) => [c.id, c]));
       this.netlist = compileNetlist(this.doc, COMPONENT_DEF_MAP);
-      const prevTime = this.analogSolver.getTime();
       this.analogSolver = new AnalogSolver(this.netlist, this.doc.components);
       this.analogSolver.notifyDiscontinuity();
+      this.bridge?.rebuild(this.doc, this.netlist, COMPONENT_DEF_MAP, resolveInstancePins);
+      for (const c of this.doc.components) {
+        this.digitalSolver.updateComponentParams(c);
+      }
+      this.digitalSolver.propagate();
+      if (this.bridge) {
+        this.analogSolver.setDacStamps(this.bridge.buildDacStamps(this.digitalSolver, this.doc.thresholds));
+      }
+      const prevTime = this.lastAnalogSnap?.time ?? 0;
       if (prevTime === 0) {
         this.lastAnalogSnap = this.analogSolver.solveDC();
       } else {
         this.lastAnalogSnap = this.analogSolver.stepTransient(1e-7);
       }
-      for (const c of this.doc.components) {
-        this.digitalSolver.updateComponentParams(c);
+      if (this.bridge && this.lastAnalogSnap) {
+        if (this.bridge.syncAnalogToDigital(this.lastAnalogSnap.nodeVoltages, this.digitalSolver)) {
+          this.digitalSolver.propagate();
+        }
       }
-      this.digitalSolver.propagate();
       void compMap;
     }
 
@@ -102,18 +126,23 @@ export class SimEngine {
     if (!this.doc) return this.emptyFrame();
     this.netlist = compileNetlist(this.doc, COMPONENT_DEF_MAP);
     this.analogSolver = new AnalogSolver(this.netlist, this.doc.components);
-    this.lastAnalogSnap = this.analogSolver.solveDC();
+    this.bridge = new MixedBridge(this.doc, this.netlist, COMPONENT_DEF_MAP, resolveInstancePins);
     this.digitalClockAccumSec = 0;
     this.digitalSolver.reset(true);
-    this.digitalSolver.propagate();
+    this.settleInitialMixed();
     this.history = [];
-    this.recordScopePoint(this.lastAnalogSnap);
+    if (this.lastAnalogSnap) this.recordScopePoint(this.lastAnalogSnap);
     return this.buildFrame();
   }
 
   public stepClock(): SimFrameSnapshot {
     if (!this.doc) return this.emptyFrame();
     this.digitalSolver.tickHalfCycle();
+    if (this.bridge && this.analogSolver) {
+      this.analogSolver.setDacStamps(this.bridge.buildDacStamps(this.digitalSolver, this.doc.thresholds));
+      this.analogSolver.notifyDiscontinuity();
+      this.lastAnalogSnap = this.analogSolver.stepTransient(1e-7);
+    }
     return this.buildFrame();
   }
 
@@ -126,27 +155,44 @@ export class SimEngine {
     const subSlices = Math.max(1, Math.min(24, samplesPerFrame));
     const sliceDt = total / subSlices;
 
+    const clkComp = this.doc.components.find((c) => c.defId === 'clock');
+    const clkRealStep = clkComp ? Math.max(0, Math.min(0.1, realDtSec)) / subSlices : 0;
+    const clkHalfPeriod = clkComp
+      ? 0.5 / Math.max(0.1, Math.min(4096, Number(clkComp.params.frequency ?? 2)))
+      : 0;
+
     for (let i = 0; i < subSlices; i++) {
+      let digitalChanged = false;
+      this.digitalSolver.setSimTime((this.lastAnalogSnap?.time ?? 0) + sliceDt);
+      if (clkComp) {
+        this.digitalClockAccumSec += clkRealStep;
+        let guard = 0;
+        while (this.digitalClockAccumSec >= clkHalfPeriod && guard++ < 4) {
+          this.digitalClockAccumSec -= clkHalfPeriod;
+          this.digitalSolver.tickHalfCycle();
+          digitalChanged = true;
+        }
+      }
+      if (!digitalChanged) this.digitalSolver.propagate();
+
+      if (this.bridge?.isMixedSignal()) {
+        this.analogSolver.setDacStamps(this.bridge.buildDacStamps(this.digitalSolver, this.doc.thresholds));
+        if (digitalChanged) this.analogSolver.notifyDiscontinuity();
+      }
+
       this.lastAnalogSnap = this.analogSolver.stepAdaptive(sliceDt, sliceDt);
+
+      // Synchronize analog node thresholds back across ADC bridges immediately at breakpoint
+      if (this.bridge?.isMixedSignal()) {
+        if (this.bridge.syncAnalogToDigital(this.lastAnalogSnap.nodeVoltages, this.digitalSolver)) {
+          this.digitalSolver.propagate();
+          this.analogSolver.setDacStamps(this.bridge.buildDacStamps(this.digitalSolver, this.doc.thresholds));
+          this.analogSolver.notifyDiscontinuity();
+        }
+      }
+
       this.recordScopePoint(this.lastAnalogSnap);
     }
-
-    // Drive digital clocks & time-dependent elements (POR, NE555, 74123)
-    if (this.lastAnalogSnap) {
-      this.digitalSolver.setSimTime(this.lastAnalogSnap.time);
-    }
-    const clkComp = this.doc.components.find((c) => c.defId === 'clock');
-    if (clkComp) {
-      const freq = Math.max(0.1, Math.min(4096, Number(clkComp.params.frequency ?? 2)));
-      const halfPeriodRealSec = 0.5 / freq;
-      this.digitalClockAccumSec += Math.max(0, Math.min(0.1, realDtSec));
-      let guard = 0;
-      while (this.digitalClockAccumSec >= halfPeriodRealSec && guard++ < 8) {
-        this.digitalClockAccumSec -= halfPeriodRealSec;
-        this.digitalSolver.tickHalfCycle();
-      }
-    }
-    this.digitalSolver.propagate();
 
     return this.buildFrame();
   }
@@ -179,13 +225,19 @@ export class SimEngine {
 
     if (probe.targetType === 'node') {
       const nodeId = this.netlist.wireNodeMap.get(probe.targetId);
-      if (nodeId !== undefined) return snap.nodeVoltages[nodeId] ?? 0;
-      const pinNode = this.netlist.pinNodeMap.get(probe.targetId);
-      if (pinNode !== undefined) return snap.nodeVoltages[pinNode] ?? 0;
-      return 0;
+      const analogV = nodeId !== undefined ? snap.nodeVoltages[nodeId] ?? 0 : 0;
+      if (probe.kind !== 'logic' && Math.abs(analogV) > 1e-6) return analogV;
+      const dig = this.digitalSolver.getWireStates()[probe.targetId];
+      if (dig) {
+        if (dig.state === '1') return this.doc.thresholds.voh;
+        if (dig.state === '0') return this.doc.thresholds.vol;
+        if (dig.state === 'Z') return (this.doc.thresholds.vol + this.doc.thresholds.voh) * 0.5;
+        if (dig.state === 'BUS') return parseInt(dig.label, 16) || 0;
+        return this.doc.thresholds.voh;
+      }
+      return analogV;
     }
 
-    // Component probe: current if kind==='current', else primary pin voltage
     if (probe.kind === 'current') {
       return snap.branchCurrents.get(probe.targetId) ?? 0;
     }
@@ -195,6 +247,12 @@ export class SimEngine {
     if (!comp || !def) return 0;
     const firstPin = typeof def.pins === 'function' ? def.pins(comp.params)[0] : def.pins[0];
     if (!firstPin) return 0;
+    if (def.domain === 'digital' && (probe.kind === 'logic' || this.bridge?.isMixedSignal() !== true)) {
+      const lv = this.digitalSolver.getPortValue(comp.id, firstPin.id);
+      if (isFullyDefined(lv)) {
+        return lv.width === 1 ? (lv.value !== 0n ? this.doc.thresholds.voh : this.doc.thresholds.vol) : Number(lv.value);
+      }
+    }
     const nodeId = this.netlist.pinNodeMap.get(`${comp.id}:${firstPin.id}`) ?? 0;
     return snap.nodeVoltages[nodeId] ?? 0;
   }
@@ -217,12 +275,16 @@ export class SimEngine {
     }
 
     const snap = this.lastAnalogSnap;
+    const dacCurrents = this.bridge?.isMixedSignal()
+      ? this.bridge.getDacPinCurrents(this.digitalSolver, snap.nodeVoltages, this.doc.thresholds)
+      : undefined;
     const wireCurrentsMap = computeWireSegmentCurrents(
       this.doc.wires,
       this.doc.components,
       snap.branchCurrents,
       snap.nodeVoltages,
-      this.netlist.pinNodeMap
+      this.netlist.pinNodeMap,
+      dacCurrents
     );
 
     const wireNodeMap: Record<string, number> = {};

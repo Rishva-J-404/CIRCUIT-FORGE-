@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { sharedSimClient } from '@/engine/worker/simClient';
 import {
+  BridgeThresholds,
   CircuitDocument,
   ComponentInstance,
   EditorToolMode,
@@ -187,6 +188,8 @@ export interface CircuitStoreState {
   setCircuitName: (name: string) => void;
   newCircuit: () => void;
   loadStarterCircuit: () => void;
+  loadDocument: (doc: CircuitDocument) => void;
+  setCustomThresholds: (partial: Partial<Omit<BridgeThresholds, 'family'>>) => void;
 
   // Camera
   setCamera: (partial: Partial<CameraState>) => void;
@@ -314,6 +317,27 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
       activeParamKey: null,
       wireStart: null,
       camera: { panX: 0, panY: 0, zoom: 1.35 }
+    })),
+
+  loadDocument: (nextDoc) =>
+    set((s) => ({
+      undoStack: pushUndoDoc(s.undoStack, s.doc),
+      redoStack: [],
+      doc: structuredClone(nextDoc),
+      selectedComponentIds: [],
+      selectedWireIds: [],
+      activeParamKey: null,
+      wireStart: null,
+      camera: { panX: 0, panY: 0, zoom: 1.25 }
+    })),
+
+  setCustomThresholds: (partial) =>
+    set((s) => ({
+      doc: {
+        ...s.doc,
+        thresholds: { ...s.doc.thresholds, family: 'CUSTOM', ...partial },
+        updatedAt: Date.now()
+      }
     })),
 
   setCamera: (partial) => set((s) => ({ camera: { ...s.camera, ...partial } })),

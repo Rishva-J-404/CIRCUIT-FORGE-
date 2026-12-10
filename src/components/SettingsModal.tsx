@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
-import { LogicFamilyId } from '@/core/types';
+import { BridgeThresholds, LogicFamilyId } from '@/core/types';
+import { DEMO_TEMPLATES } from '@/registry/demoCircuits';
 import { useCircuitStore } from '@/store/circuitStore';
 
 export function SettingsModal() {
@@ -11,7 +12,9 @@ export function SettingsModal() {
   const setIecSymbols = useCircuitStore((s) => s.setIecSymbols);
   const thresholds = useCircuitStore((s) => s.doc.thresholds);
   const setLogicFamily = useCircuitStore((s) => s.setLogicFamily);
+  const setCustomThresholds = useCircuitStore((s) => s.setCustomThresholds);
   const loadStarterCircuit = useCircuitStore((s) => s.loadStarterCircuit);
+  const loadDocument = useCircuitStore((s) => s.loadDocument);
 
   if (!open) return null;
 
@@ -63,9 +66,50 @@ export function SettingsModal() {
               <option value="5V_CMOS">5V CMOS (Vil 1.5 V / Vih 3.5 V / Voh 4.95 V)</option>
               <option value="5V_TTL">5V TTL (Vil 0.8 V / Vih 2.0 V / Voh 3.4 V)</option>
               <option value="3V3_CMOS">3.3V CMOS (Vil 0.99 V / Vih 2.31 V / Voh 3.25 V)</option>
+              <option value="CUSTOM">Custom Thresholds</option>
             </select>
-            <div style={{ fontSize: 11, color: 'var(--cf-text-secondary)', fontFamily: 'var(--cf-font-mono)' }}>
-              Vil={thresholds.vil}V · Vih={thresholds.vih}V · Vol={thresholds.vol}V · Voh={thresholds.voh}V · Rout={thresholds.rout}Ω
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 4 }}>
+              {(['vil', 'vih', 'vol', 'voh', 'rout'] as const).map((field) => (
+                <label key={field} style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 10, color: 'var(--cf-text-secondary)' }}>
+                  <span>{field.toUpperCase()}</span>
+                  <input
+                    type="number"
+                    step={field === 'rout' ? 5 : 0.05}
+                    className="cf-param-input"
+                    style={{ width: '100%', padding: '3px 4px', fontSize: 11 }}
+                    value={thresholds[field]}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (Number.isFinite(val)) {
+                        setCustomThresholds({ [field]: val } as Partial<Omit<BridgeThresholds, 'family'>>);
+                      }
+                    }}
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={{ color: 'var(--cf-text-secondary)', fontSize: 12 }}>
+              Built-in Mixed-Signal Workbench Circuits
+            </span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {DEMO_TEMPLATES.map((demo) => (
+                <button
+                  key={demo.id}
+                  type="button"
+                  className="cf-btn"
+                  style={{ justifyContent: 'flex-start', textAlign: 'left' }}
+                  title={demo.description}
+                  onClick={() => {
+                    loadDocument(demo.build());
+                    setOpen(false);
+                  }}
+                >
+                  {demo.name}
+                </button>
+              ))}
             </div>
           </div>
 

@@ -109,16 +109,20 @@ export function compileNetlist(
   }
 
   let hasExplicitGround = groundRoots.size > 0;
+  const hasAnalogComp = doc.components.some((c) => {
+    const d = defs.get(c.defId);
+    return d?.domain === 'analog' || c.defId === 'dc_source' || c.defId === 'current_source';
+  });
   if (!hasExplicitGround) {
     const firstNeg = resolvedPins.find(
       (rp) => (rp.comp.defId === 'dc_source' || rp.comp.defId === 'current_source') && rp.pinId === 'neg'
     );
     if (firstNeg) {
       groundRoots.add(uf.find(getIndex({ x: firstNeg.x, y: firstNeg.y })));
-      warnings.push('No Ground placed — using virtual source reference');
+      if (hasAnalogComp) warnings.push('No Ground placed — using virtual source reference');
     } else if (indexToCoord.length > 0) {
       groundRoots.add(uf.find(0));
-      warnings.push('No Ground placed — using virtual node 0');
+      if (hasAnalogComp) warnings.push('No Ground placed — using virtual node 0');
     }
   }
 

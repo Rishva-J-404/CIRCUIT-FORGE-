@@ -12,7 +12,8 @@ export function computeWireSegmentCurrents(
   components: ComponentInstance[],
   branchCurrents: Map<string, number>,
   nodeVoltages: Float64Array,
-  pinNodeMap: Map<string, number>
+  pinNodeMap: Map<string, number>,
+  dacPinCurrents?: Map<string, number>
 ): Map<string, number> {
   const result = new Map<string, number>();
   if (wires.length === 0) return result;
@@ -30,15 +31,12 @@ export function computeWireSegmentCurrents(
     const pins = getComponentWorldPins(c, def);
     const cur = branchCurrents.get(c.id) ?? 0;
 
-    if (pins.length === 2) {
-      // branchCurrents[c.id] flows from pin[0] -> pin[1] inside component:
-      // so pin[0] draws `cur` out of wire (-cur injected into wire), pin[1] injects `+cur` into wire.
-      addInject(pins[0], -cur);
-      addInject(pins[1], cur);
-    } else if (c.defId === 'ground' && pins.length >= 1) {
-      // Ground sinks whatever residual current enters it; skip adding fixed injection
-    } else if (pins.length === 3 && (c.defId === 'potentiometer' || c.defId === 'switch_spdt')) {
-      if (c.defId === 'potentiometer') {
+      if (pins.length === 2 && def.domain !== 'digital') {
+        addInject(pins[0], -cur);
+        addInject(pins[1], cur);
+      } else if (c.defId === 'ground' && pins.length >= 1) {
+        // Ground sinks whatever residual current enters it
+      } else if (pins.length === 3 && c.defId === 'potentiometer') {
         const va = nodeVoltages[pinNodeMap.get(`${c.id}:a`) ?? 0] ?? 0;
         const vb = nodeVoltages[pinNodeMap.get(`${c.id}:b`) ?? 0] ?? 0;
         const vw = nodeVoltages[pinNodeMap.get(`${c.id}:w`) ?? 0] ?? 0;
@@ -50,7 +48,12 @@ export function computeWireSegmentCurrents(
         addInject(pins[1], -ib);
         addInject(pins[2], ia + ib);
       }
-    }
+      if (dacPinCurrents) {
+        for (const p of pins) {
+          const iDac = dacPinCurrents.get(`${c.id}:${p.id}`);
+          if (iDac !== undefined) addInject(p, iDac);
+        }
+      }
   }
 
   // 2. Build adjacency graph over wire segments
