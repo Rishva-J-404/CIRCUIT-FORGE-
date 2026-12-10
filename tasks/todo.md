@@ -16,5 +16,5 @@
 - [x] **M3**: Event-driven 4-state `1..64`-bit digital engine + full Logisim catalog (`Wiring`, `Gates`, `Plexers`, `Arithmetic`, `FPArithmetic`, `BFH`, `Memory`, `I/O`, `85x 74xx TTL`, `BLIF`) with rotary/choice properties & glowing displays
 - [x] **M4**: Mixed-signal Schmitt ADC + Thevenin DAC bridges, breakpoint sync, unified scope, mixed-signal demo circuits (`RC -> Schmitt -> Counter -> 7-Seg`, etc.)
 - [x] **M5**: Logisim tools (`Poke`/`Edit`/`Select`/`Wire`/`Text`, Subcircuits + Appearance Editor, Chronogram, Combinational Analysis, Test Vectors, Hex Editor)
-- [ ] **M6**: IndexedDB local workspaces, JSON import/export, Dark/Light PNG & SVG export, README with licensing/attribution
+- [x] **M6**: IndexedDB local workspaces, JSON import/export, Dark/Light PNG & SVG export, README with licensing/attribution
 - [ ] **M7**: 60fps @ 500-component optimization, accessibility audit, full verification suite (analytic RC/diode, gate truth tables, flip-flop timing, tri-state -> X, 10 Logisim reference circuits, 3-breakpoint visual audit + recording)

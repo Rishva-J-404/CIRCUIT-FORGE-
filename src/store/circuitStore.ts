@@ -172,6 +172,7 @@ export interface CircuitStoreState {
   paletteSearch: string;
   collapsedCategories: Record<string, boolean>;
   settingsOpen: boolean;
+  workspaceOpen: boolean;
   activeWorkbenchModal: 'none' | 'chronogram' | 'analyze' | 'testVectors' | 'hexEditor' | 'subcircuits';
   simRunning: boolean;
   simSpeed: number; // 1 = real-time scale, <1 slow motion
@@ -185,6 +186,7 @@ export interface CircuitStoreState {
   setPaletteSearch: (q: string) => void;
   toggleCategory: (category: string) => void;
   setSettingsOpen: (open: boolean) => void;
+  setWorkspaceOpen: (open: boolean) => void;
   setWorkbenchModal: (modal: CircuitStoreState['activeWorkbenchModal']) => void;
   setCircuitName: (name: string) => void;
   newCircuit: () => void;
@@ -268,6 +270,7 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
   paletteSearch: '',
   collapsedCategories: {},
   settingsOpen: false,
+  workspaceOpen: false,
   activeWorkbenchModal: 'none',
   simRunning: true,
   simSpeed: 0.005, // 5 ms/s default
@@ -291,6 +294,7 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
       }
     })),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  setWorkspaceOpen: (workspaceOpen) => set({ workspaceOpen }),
   setWorkbenchModal: (activeWorkbenchModal) => set({ activeWorkbenchModal }),
 
   setCircuitName: (name) =>

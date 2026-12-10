@@ -9,6 +9,7 @@ import {
   Hand,
   MousePointer,
   PenTool,
+  Save,
   Settings,
   Type
 } from 'lucide-react';
@@ -30,6 +31,7 @@ export function TopBar() {
   const setCircuitName = useCircuitStore((s) => s.setCircuitName);
   const newCircuit = useCircuitStore((s) => s.newCircuit);
   const setSettingsOpen = useCircuitStore((s) => s.setSettingsOpen);
+  const setWorkspaceOpen = useCircuitStore((s) => s.setWorkspaceOpen);
   const activeModal = useCircuitStore((s) => s.activeWorkbenchModal);
   const setWorkbenchModal = useCircuitStore((s) => s.setWorkbenchModal);
 
@@ -116,6 +118,16 @@ export function TopBar() {
             <span>Subcircuits</span>
           </button>
         </div>
+
+        <button
+          type="button"
+          className="cf-btn"
+          title="Save locally, open workspace, or export JSON/PNG/SVG/HDL"
+          onClick={() => setWorkspaceOpen(true)}
+        >
+          <Save size={14} />
+          <span className="cf-hide-sm">Save / Export</span>
+        </button>
 
         <button type="button" className="cf-btn" title="New blank circuit" onClick={newCircuit}>
           <FilePlus2 size={14} />
