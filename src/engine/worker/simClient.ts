@@ -78,6 +78,14 @@ export class SimClient {
     }
   }
 
+  public stepClock(): void {
+    if (this.worker) {
+      this.post({ type: 'STEP_CLOCK' });
+    } else if (this.fallbackEngine) {
+      this.emitFallback(this.fallbackEngine.stepClock());
+    }
+  }
+
   private post(msg: WorkerInMessage): void {
     this.worker?.postMessage(msg);
   }

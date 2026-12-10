@@ -8,6 +8,7 @@ export interface DrawSymbolOptions {
   isPreview?: boolean;
   params?: Record<string, ParameterValue>;
   glowIntensity?: number; // 0..1 for LEDs/lamps
+  displayState?: Record<string, unknown>;
 }
 
 export function drawComponentSymbol(
@@ -493,9 +494,30 @@ export function drawComponentSymbol(
     }
 
     case 'pin_in':
-    case 'pin_out': {
-      const isOut = kind === 'pin_out';
-      if (isOut) {
+    case 'pin_out':
+    case 'probe': {
+      const disp = opts.displayState;
+      const isOut = kind === 'pin_out' || kind === 'probe';
+      const labelTxt = disp?.label ? String(disp.label) : isOut ? '0' : String(params.value ?? '0');
+      const bitTag = String(disp?.bit ?? '');
+      const stateColor =
+        bitTag === '1'
+          ? '#40EA40'
+          : bitTag === 'E'
+            ? '#FF4D4F'
+            : bitTag === 'Z'
+              ? '#4BA3FF'
+              : opts.selected
+                ? '#FFFF00'
+                : stroke;
+      ctx.strokeStyle = opts.selected ? '#FFFF00' : stateColor;
+      if (kind === 'probe') {
+        ctx.strokeRect(-14, -10, 28, 20);
+        ctx.beginPath();
+        ctx.moveTo(-20, 0);
+        ctx.lineTo(-14, 0);
+        ctx.stroke();
+      } else if (isOut) {
         ctx.beginPath();
         ctx.arc(0, 0, 10, 0, Math.PI * 2);
         ctx.moveTo(-20, 0);
@@ -508,14 +530,17 @@ export function drawComponentSymbol(
         ctx.lineTo(20, 0);
         ctx.stroke();
       }
+      ctx.fillStyle = stateColor;
       ctx.font = 'bold 10px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(isOut ? '0' : String(params.value ?? '0').slice(0, 2), isOut ? 0 : -2, 0.5);
+      ctx.fillText(labelTxt.slice(0, 4), isOut ? (kind === 'probe' ? 0 : 0) : -2, 0.5);
       break;
     }
 
     case 'clock': {
+      const isHigh = Boolean(opts.displayState?.high);
+      ctx.strokeStyle = opts.selected ? '#FFFF00' : isHigh ? '#40EA40' : stroke;
       ctx.strokeRect(-14, -9, 24, 18);
       ctx.beginPath();
       ctx.moveTo(10, 0);
@@ -526,6 +551,41 @@ export function drawComponentSymbol(
       ctx.lineTo(-2, 3);
       ctx.lineTo(5, 3);
       ctx.lineTo(5, -3);
+      ctx.stroke();
+      break;
+    }
+
+    case 'power': {
+      ctx.beginPath();
+      ctx.moveTo(0, 20);
+      ctx.lineTo(0, -2);
+      ctx.moveTo(-8, -2);
+      ctx.lineTo(0, -12);
+      ctx.lineTo(8, -2);
+      ctx.stroke();
+      break;
+    }
+
+    case 'digital_ground': {
+      ctx.beginPath();
+      ctx.moveTo(0, -20);
+      ctx.lineTo(0, -4);
+      ctx.moveTo(-9, -4);
+      ctx.lineTo(9, -4);
+      ctx.moveTo(-6, 1);
+      ctx.lineTo(6, 1);
+      ctx.moveTo(-3, 6);
+      ctx.lineTo(3, 6);
+      ctx.stroke();
+      break;
+    }
+
+    case 'noconnect': {
+      ctx.beginPath();
+      ctx.moveTo(-6, -6);
+      ctx.lineTo(6, 6);
+      ctx.moveTo(-6, 6);
+      ctx.lineTo(6, -6);
       ctx.stroke();
       break;
     }
@@ -574,7 +634,9 @@ export function drawComponentSymbol(
     }
 
     case 'gate_not':
-    case 'tristate_buf': {
+    case 'gate_buffer':
+    case 'tristate_buf':
+    case 'controlled_inverter': {
       ctx.beginPath();
       ctx.moveTo(-14, -12);
       ctx.lineTo(10, 0);
@@ -584,13 +646,15 @@ export function drawComponentSymbol(
       ctx.beginPath();
       ctx.moveTo(-20, 0);
       ctx.lineTo(-14, 0);
-      if (kind === 'gate_not') {
+      if (kind === 'gate_not' || kind === 'controlled_inverter') {
         ctx.arc(14, 0, 4, 0, Math.PI * 2);
         ctx.moveTo(18, 0);
         ctx.lineTo(20, 0);
       } else {
         ctx.moveTo(10, 0);
         ctx.lineTo(20, 0);
+      }
+      if (kind === 'tristate_buf' || kind === 'controlled_inverter') {
         ctx.moveTo(0, 6);
         ctx.lineTo(0, 20);
       }
@@ -603,16 +667,23 @@ export function drawComponentSymbol(
     case 'gate_or':
     case 'gate_nor':
     case 'gate_xor':
-    case 'gate_xnor': {
-      const isNeg = kind === 'gate_nand' || kind === 'gate_nor' || kind === 'gate_xnor';
+    case 'gate_xnor':
+    case 'gate_odd_parity':
+    case 'gate_even_parity': {
+      const isNeg =
+        kind === 'gate_nand' ||
+        kind === 'gate_nor' ||
+        kind === 'gate_xnor' ||
+        kind === 'gate_even_parity';
       const isOr = kind === 'gate_or' || kind === 'gate_nor';
       const isXor = kind === 'gate_xor' || kind === 'gate_xnor';
-      if (opts.iecSymbols) {
+      const isParity = kind === 'gate_odd_parity' || kind === 'gate_even_parity';
+      if (opts.iecSymbols || isParity) {
         ctx.strokeRect(-14, -16, 28, 32);
         ctx.font = 'bold 11px JetBrains Mono, monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        const glyph = isXor ? '=1' : isOr ? '≥1' : '&';
+        const glyph = isParity ? 'ODD' : isXor ? '=1' : isOr ? '≥1' : '&';
         ctx.fillText(glyph, 0, 0);
       } else if (!isOr && !isXor) {
         ctx.beginPath();
@@ -676,55 +747,247 @@ export function drawComponentSymbol(
       break;
     }
 
-    case 'digital_led': {
-      const ledHex = wavelengthToHex(Number(params.wavelength ?? 520));
+    case 'digital_led':
+    case 'two_pin_led': {
+      const disp = opts.displayState;
+      const lit = disp?.kind === 'two_pin_led' ? disp.state !== 'off' : Boolean(disp?.lit);
+      const rev = disp?.kind === 'two_pin_led' && disp.state === 'reverse';
+      const ledHex = rev ? '#40A0FF' : wavelengthToHex(Number(params.wavelength ?? 520));
+      if (lit && !opts.isPreview) {
+        const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
+        grad.addColorStop(0, `${ledHex}CC`);
+        grad.addColorStop(0.5, `${ledHex}44`);
+        grad.addColorStop(1, 'transparent');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.strokeStyle = opts.selected ? '#FFFF00' : ledHex;
       ctx.beginPath();
       ctx.arc(0, 0, 11, 0, Math.PI * 2);
       ctx.moveTo(-20, 0);
       ctx.lineTo(-11, 0);
+      if (kind === 'two_pin_led') {
+        ctx.moveTo(11, 0);
+        ctx.lineTo(20, 0);
+      }
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(0, 0, 6, 0, Math.PI * 2);
-      ctx.fillStyle = `${ledHex}55`;
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fillStyle = lit ? ledHex : `${ledHex}2E`;
       ctx.fill();
       break;
     }
 
-    case 'seven_seg': {
-      const segHex = wavelengthToHex(Number(params.wavelength ?? 640));
-      ctx.strokeRect(-22, -32, 44, 64);
-      ctx.strokeStyle = opts.selected ? '#FFFF00' : segHex;
-      ctx.lineWidth = 2.6;
-      // Draw stylized '8' segments
+    case 'rgb_led': {
+      const d = opts.displayState;
+      const r = d?.r ? 255 : 30;
+      const g = d?.g ? 255 : 30;
+      const b = d?.b ? 255 : 30;
+      const lit = Boolean(d?.r || d?.g || d?.b);
+      const fill = `rgb(${r}, ${g}, ${b})`;
+      if (lit && !opts.isPreview) {
+        const grad = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
+        grad.addColorStop(0, `rgba(${r},${g},${b},0.75)`);
+        grad.addColorStop(1, 'transparent');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeRect(-14, -14, 28, 28);
       ctx.beginPath();
-      ctx.moveTo(-10, -20);
-      ctx.lineTo(10, -20);
-      ctx.moveTo(-10, 0);
-      ctx.lineTo(10, 0);
-      ctx.moveTo(-10, 20);
-      ctx.lineTo(10, 20);
-      ctx.moveTo(-12, -18);
-      ctx.lineTo(-12, -2);
-      ctx.moveTo(12, -18);
-      ctx.lineTo(12, -2);
-      ctx.moveTo(-12, 2);
-      ctx.lineTo(-12, 18);
-      ctx.moveTo(12, 2);
-      ctx.lineTo(12, 18);
+      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.fillStyle = fill;
+      ctx.fill();
+      break;
+    }
+
+    case 'seven_seg':
+    case 'hex_digit': {
+      const segHex = wavelengthToHex(Number(params.wavelength ?? 640));
+      const mask = typeof opts.displayState?.mask === 'number' ? opts.displayState.mask : 0x7f;
+      const dimHex = '#232833';
+      ctx.strokeRect(-22, -32, 44, 64);
+      const segCoords: Array<[number, number, number, number]> = [
+        [-10, -20, 10, -20], // A
+        [12, -18, 12, -2],  // B
+        [12, 2, 12, 18],    // C
+        [-10, 20, 10, 20],  // D
+        [-12, 2, -12, 18],  // E
+        [-12, -18, -12, -2],// F
+        [-10, 0, 10, 0]     // G
+      ];
+      segCoords.forEach(([x1, y1, x2, y2], idx) => {
+        const on = ((mask >> idx) & 1) !== 0;
+        ctx.strokeStyle = on ? segHex : dimHex;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+      });
+      // DP dot
+      const dpOn = (mask & 0x80) !== 0;
+      ctx.fillStyle = dpOn ? segHex : dimHex;
+      ctx.beginPath();
+      ctx.arc(16, 22, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'led_bar': {
+      const ledHex = wavelengthToHex(Number(params.wavelength ?? 530));
+      const cells = Array.isArray(opts.displayState?.cells) ? (opts.displayState.cells as Array<0 | 1 | 'E'>) : [];
+      const n = Math.max(1, cells.length || Number(params.matrixcols ?? 8));
+      const hw = Math.max(24, (n * 10) / 2);
+      ctx.strokeRect(-hw, -16, hw * 2, 32);
+      const step = (hw * 2 - 8) / n;
+      for (let i = 0; i < n; i++) {
+        const st = cells[i] ?? 0;
+        ctx.fillStyle = st === 1 ? ledHex : st === 'E' ? '#FF4D4F' : '#232833';
+        ctx.fillRect(-hw + 4 + i * step, -10, Math.max(3, step - 2), 20);
+      }
+      break;
+    }
+
+    case 'led_matrix': {
+      const ledHex = wavelengthToHex(Number(params.wavelength ?? 520));
+      const grid = Array.isArray(opts.displayState?.grid) ? (opts.displayState.grid as number[][]) : null;
+      const rows = grid?.length ?? Math.max(1, Number(params.matrixrows ?? 7));
+      const cols = grid?.[0]?.length ?? Math.max(1, Number(params.matrixcols ?? 5));
+      const hw = def.width / 2 - 4;
+      const hh = def.height / 2 - 4;
+      ctx.strokeRect(-hw, -hh, hw * 2, hh * 2);
+      const cw = (hw * 2 - 8) / cols;
+      const rh = (hh * 2 - 8) / rows;
+      const rad = Math.max(1.5, Math.min(cw, rh) * 0.36);
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const on = grid?.[r]?.[c] === 1;
+          ctx.fillStyle = on ? ledHex : '#232833';
+          ctx.beginPath();
+          ctx.arc(-hw + 4 + (c + 0.5) * cw, -hh + 4 + (r + 0.5) * rh, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      break;
+    }
+
+    case 'tty': {
+      const hw = def.width / 2 - 4;
+      const hh = def.height / 2 - 4;
+      ctx.fillStyle = '#0D1214';
+      ctx.fillRect(-hw, -hh, hw * 2, hh * 2);
+      ctx.strokeRect(-hw, -hh, hw * 2, hh * 2);
+      const lines = Array.isArray(opts.displayState?.lines) ? (opts.displayState.lines as string[]) : ['> _'];
+      ctx.fillStyle = '#40EA40';
+      ctx.font = '9px JetBrains Mono, monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'top';
+      lines.slice(-4).forEach((ln, idx) => {
+        ctx.fillText(ln.slice(-14), -hw + 5, -hh + 5 + idx * 11);
+      });
+      break;
+    }
+
+    case 'digital_button': {
+      const pressed = Boolean(params.pressed);
+      ctx.strokeRect(-14, -14, 28, 28);
+      ctx.beginPath();
+      ctx.arc(0, 0, 8, 0, Math.PI * 2);
+      ctx.fillStyle = pressed ? '#40EA40' : '#2D3442';
+      ctx.fill();
       ctx.stroke();
       break;
     }
 
+    case 'dip_switch': {
+      const n = Math.max(1, Math.min(16, Number(params.number ?? 8)));
+      let pos = 0n;
+      try {
+        pos = BigInt('0x' + String(params.positions ?? '0').replace(/^0x/i, ''));
+      } catch {
+        pos = 0n;
+      }
+      const hw = Math.max(30, (n * 10) / 2);
+      ctx.strokeRect(-hw, -14, hw * 2, 28);
+      const startX = -((n - 1) * 10) / 2;
+      for (let i = 0; i < n; i++) {
+        const on = ((pos >> BigInt(i)) & 1n) !== 0n;
+        const sx = startX + i * 10;
+        ctx.fillStyle = '#181C24';
+        ctx.fillRect(sx - 3, -9, 6, 18);
+        ctx.fillStyle = on ? '#40EA40' : '#6B7280';
+        ctx.fillRect(sx - 2.5, on ? -8 : 1, 5, 7);
+      }
+      break;
+    }
+
+    case 'digital_switch':
+    case 'two_way_switch': {
+      const active = kind === 'digital_switch' ? Boolean(params.closed) : Number(params.position ?? 0) === 1;
+      ctx.beginPath();
+      ctx.moveTo(-20, 0);
+      ctx.lineTo(-10, 0);
+      ctx.moveTo(-10, 0);
+      ctx.lineTo(10, active ? (kind === 'digital_switch' ? 0 : 10) : -10);
+      ctx.moveTo(10, 0);
+      ctx.lineTo(20, 0);
+      ctx.stroke();
+      break;
+    }
+
+    case 'digital_slider': {
+      const w = Math.max(1, Math.min(8, Number(params.width ?? 8)));
+      const max = (1 << w) - 1;
+      const val = Math.max(0, Math.min(max, Number(params.value ?? 0)));
+      const ratio = max > 0 ? val / max : 0;
+      ctx.strokeRect(-36, -11, 72, 22);
+      ctx.beginPath();
+      ctx.moveTo(-28, 0);
+      ctx.lineTo(28, 0);
+      ctx.stroke();
+      ctx.fillStyle = '#40EA40';
+      ctx.fillRect(-28 + ratio * 50 - 3, -6, 6, 12);
+      break;
+    }
+
+    case 'ttl_ic': {
+      const hw = Math.max(24, def.width / 2 - 4);
+      const hh = Math.max(16, def.height / 2 - 4);
+      ctx.fillStyle = '#151821';
+      ctx.fillRect(-hw, -hh, hw * 2, hh * 2);
+      ctx.strokeRect(-hw, -hh, hw * 2, hh * 2);
+      // Pin 1 notch
+      ctx.beginPath();
+      ctx.arc(-hw, 0, 5, -Math.PI / 2, Math.PI / 2);
+      ctx.stroke();
+      ctx.fillStyle = opts.selected ? '#FFFF00' : '#D5D9E0';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(def.shortName, 0, 0);
+      break;
+    }
+
     default: {
-      // Clean IC / Sequential / Arithmetic rectangular package
+      // Clean IC / Sequential / Arithmetic rectangular package with live value readout
       const hw = Math.max(18, def.width / 2 - 4);
       const hh = Math.max(14, def.height / 2 - 4);
       ctx.strokeRect(-hw, -hh, hw * 2, hh * 2);
       ctx.font = 'bold 10px JetBrains Mono, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(def.shortName, 0, 0);
+      const valTag = opts.displayState?.value ?? opts.displayState?.q;
+      if (valTag !== undefined) {
+        ctx.fillText(def.shortName, 0, -6);
+        ctx.fillStyle = '#40EA40';
+        ctx.fillText(String(valTag).slice(0, 6), 0, 7);
+      } else {
+        ctx.fillText(def.shortName, 0, 0);
+      }
       break;
     }
   }

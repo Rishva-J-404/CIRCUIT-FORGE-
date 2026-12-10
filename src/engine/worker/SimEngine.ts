@@ -1,6 +1,7 @@
 import { CircuitDocument, ProbeChannel } from '@/core/types';
-import { COMPONENT_DEF_MAP } from '@/registry/componentCatalog';
+import { COMPONENT_DEF_MAP, resolveInstancePins } from '@/registry/componentCatalog';
 import { AnalogSnapshot, AnalogSolver } from '@/engine/analog/AnalogSolver';
+import { DigitalSolver, DigitalWireState } from '@/engine/digital/DigitalSolver';
 import { CompiledNetlist, compileNetlist } from '@/engine/netlist/compileNetlist';
 import { computeWireSegmentCurrents } from '@/engine/netlist/wireCurrents';
 
@@ -32,6 +33,10 @@ export interface SimFrameSnapshot {
   wireCurrents: Record<string, number>;
   branchCurrents: Record<string, number>;
   glowIntensity: Record<string, number>;
+  wireLogic?: Record<string, DigitalWireState>;
+  digitalDisplays?: Record<string, Record<string, unknown>>;
+  digitalOscillating?: boolean;
+  digitalTick?: number;
   scopeTraces: ScopeTraceData[];
   scopeWindowSec: number;
 }
@@ -41,6 +46,8 @@ export class SimEngine {
   private netlist: CompiledNetlist | null = null;
   private analogSolver: AnalogSolver | null = null;
   private lastAnalogSnap: AnalogSnapshot | null = null;
+  private digitalSolver = new DigitalSolver({ resolvePins: resolveInstancePins });
+  private digitalClockAccumSec = 0;
 
   private topologySig = '';
   private scopeWindowSec = 0.05; // 50 ms default window
@@ -64,12 +71,14 @@ export class SimEngine {
       this.netlist = compileNetlist(this.doc, COMPONENT_DEF_MAP);
       this.analogSolver = new AnalogSolver(this.netlist, this.doc.components);
       this.lastAnalogSnap = this.analogSolver.solveDC();
+      this.digitalClockAccumSec = 0;
+      this.digitalSolver.setDocument(this.doc);
+      this.digitalSolver.propagate();
       this.history = [];
       this.recordScopePoint(this.lastAnalogSnap);
     } else {
-      // Parameter-only edit: update component objects in place without resetting reactive state
+      // Parameter-only edit: update component objects in place without resetting reactive/sequential state
       const compMap = new Map(this.doc.components.map((c) => [c.id, c]));
-      // Rebuild solver with new parameters while keeping time continuity on restart
       this.netlist = compileNetlist(this.doc, COMPONENT_DEF_MAP);
       const prevTime = this.analogSolver.getTime();
       this.analogSolver = new AnalogSolver(this.netlist, this.doc.components);
@@ -77,9 +86,12 @@ export class SimEngine {
       if (prevTime === 0) {
         this.lastAnalogSnap = this.analogSolver.solveDC();
       } else {
-        // Re-evaluate immediately at current state
         this.lastAnalogSnap = this.analogSolver.stepTransient(1e-7);
       }
+      for (const c of this.doc.components) {
+        this.digitalSolver.updateComponentParams(c);
+      }
+      this.digitalSolver.propagate();
       void compMap;
     }
 
@@ -91,12 +103,21 @@ export class SimEngine {
     this.netlist = compileNetlist(this.doc, COMPONENT_DEF_MAP);
     this.analogSolver = new AnalogSolver(this.netlist, this.doc.components);
     this.lastAnalogSnap = this.analogSolver.solveDC();
+    this.digitalClockAccumSec = 0;
+    this.digitalSolver.reset(true);
+    this.digitalSolver.propagate();
     this.history = [];
     this.recordScopePoint(this.lastAnalogSnap);
     return this.buildFrame();
   }
 
-  public advance(simDurationSec: number, samplesPerFrame = 8): SimFrameSnapshot {
+  public stepClock(): SimFrameSnapshot {
+    if (!this.doc) return this.emptyFrame();
+    this.digitalSolver.tickHalfCycle();
+    return this.buildFrame();
+  }
+
+  public advance(simDurationSec: number, samplesPerFrame = 8, realDtSec = 0.016): SimFrameSnapshot {
     if (!this.doc || !this.analogSolver || !this.netlist) {
       return this.emptyFrame();
     }
@@ -110,12 +131,40 @@ export class SimEngine {
       this.recordScopePoint(this.lastAnalogSnap);
     }
 
+    // Drive digital clocks & time-dependent elements (POR, NE555, 74123)
+    if (this.lastAnalogSnap) {
+      this.digitalSolver.setSimTime(this.lastAnalogSnap.time);
+    }
+    const clkComp = this.doc.components.find((c) => c.defId === 'clock');
+    if (clkComp) {
+      const freq = Math.max(0.1, Math.min(4096, Number(clkComp.params.frequency ?? 2)));
+      const halfPeriodRealSec = 0.5 / freq;
+      this.digitalClockAccumSec += Math.max(0, Math.min(0.1, realDtSec));
+      let guard = 0;
+      while (this.digitalClockAccumSec >= halfPeriodRealSec && guard++ < 8) {
+        this.digitalClockAccumSec -= halfPeriodRealSec;
+        this.digitalSolver.tickHalfCycle();
+      }
+    }
+    this.digitalSolver.propagate();
+
     return this.buildFrame();
   }
 
   private computeTopologySignature(doc: CircuitDocument): string {
     const comps = doc.components
-      .map((c) => `${c.id}:${c.defId}:${c.x},${c.y}:${c.facing}:${c.flipX}`)
+      .map((c) => {
+        const pinsSig = resolveInstancePins(c).map((p) => `${p.id}:${p.bitWidth ?? 1}`).join(',');
+        const structExtra =
+          c.defId === 'tunnel'
+            ? `|L:${String(c.params.label ?? c.label ?? '')}`
+            : c.defId === 'pull_resistor'
+              ? `|P:${String(c.params.pull ?? '0')}`
+              : c.defId === 'blif_circuit'
+                ? `|B:${String(c.params.content ?? '').length}`
+                : '';
+        return `${c.id}:${c.defId}:${c.x},${c.y}:${c.facing}:${c.flipX}:${pinsSig}${structExtra}`;
+      })
       .sort()
       .join('|');
     const wires = doc.wires
@@ -220,6 +269,10 @@ export class SimEngine {
       wireCurrents,
       branchCurrents,
       glowIntensity,
+      wireLogic: this.digitalSolver.getWireStates(),
+      digitalDisplays: this.digitalSolver.getDisplayStates(),
+      digitalOscillating: this.digitalSolver.isOscillating(),
+      digitalTick: this.digitalSolver.getSimTick(),
       scopeTraces,
       scopeWindowSec: this.scopeWindowSec
     };

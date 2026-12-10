@@ -7,7 +7,8 @@ export type WorkerInMessage =
   | { type: 'SET_SPEED'; speed: number }
   | { type: 'SET_SCOPE_WINDOW'; windowSec: number }
   | { type: 'REWIND' }
-  | { type: 'STEP'; dt?: number };
+  | { type: 'STEP'; dt?: number }
+  | { type: 'STEP_CLOCK' };
 
 export type WorkerOutMessage = {
   type: 'FRAME';
@@ -65,6 +66,10 @@ self.onmessage = (ev: MessageEvent<WorkerInMessage>) => {
     }
     case 'STEP': {
       postFrame(engine.advance(msg.dt ?? 0.0005, 4));
+      break;
+    }
+    case 'STEP_CLOCK': {
+      postFrame(engine.stepClock());
       break;
     }
   }

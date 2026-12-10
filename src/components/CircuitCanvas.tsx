@@ -24,7 +24,8 @@ type DragMode =
   | { kind: 'pan'; startX: number; startY: number; origPanX: number; origPanY: number }
   | { kind: 'move'; startWorld: Point; lastStep: Point; beforeDoc: CircuitDocument }
   | { kind: 'marquee'; startWorld: Point; currentWorld: Point; additive: boolean }
-  | { kind: 'probe'; probeId: string; cursor: Point };
+  | { kind: 'probe'; probeId: string; cursor: Point }
+  | { kind: 'poke_button'; compId: string };
 
 export function CircuitCanvas() {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -360,6 +361,59 @@ export function CircuitCanvas() {
           );
           return;
         }
+        if (compHit.defId === 'pin_in') {
+          const w = Math.max(1, Number(compHit.params.width ?? 1));
+          const cur = String(compHit.params.value ?? '0').trim().toUpperCase();
+          let nextVal = '0';
+          if (w === 1) {
+            const tri = compHit.params.behavior === 'tristate';
+            nextVal = cur === '0' ? '1' : tri && cur === '1' ? 'Z' : '0';
+          } else {
+            const mod = 1 << Math.min(w, 8);
+            const num = parseInt(cur, 16) || 0;
+            nextVal = (((e.shiftKey ? num - 1 + mod : num + 1) % mod) & (mod - 1))
+              .toString(16)
+              .toUpperCase();
+          }
+          store.updateComponentParam(compHit.id, 'value', nextVal);
+          return;
+        }
+        if (compHit.defId === 'clock') {
+          store.stepDigitalClock();
+          return;
+        }
+        if (compHit.defId === 'digital_button') {
+          store.updateComponentParam(compHit.id, 'pressed', true, false);
+          dragRef.current = { kind: 'poke_button', compId: compHit.id };
+          return;
+        }
+        if (compHit.defId === 'digital_switch') {
+          store.updateComponentParam(compHit.id, 'closed', !compHit.params.closed);
+          return;
+        }
+        if (compHit.defId === 'two_way_switch') {
+          store.updateComponentParam(compHit.id, 'position', Number(compHit.params.position ?? 0) === 1 ? 0 : 1);
+          return;
+        }
+        if (compHit.defId === 'dip_switch') {
+          const n = Math.max(1, Math.min(16, Number(compHit.params.number ?? 8)));
+          const bitIdx = Math.max(0, Math.min(n - 1, Math.round((rawWorld.x - compHit.x) / 10 + (n - 1) / 2)));
+          let mask = 0n;
+          try {
+            mask = BigInt('0x' + String(compHit.params.positions ?? '0').replace(/^0x/i, ''));
+          } catch {
+            mask = 0n;
+          }
+          store.updateComponentParam(compHit.id, 'positions', (mask ^ (1n << BigInt(bitIdx))).toString(16).toUpperCase());
+          return;
+        }
+        if (compHit.defId === 'digital_slider') {
+          const w = Math.max(1, Math.min(8, Number(compHit.params.width ?? 8)));
+          const max = (1 << w) - 1;
+          const frac = Math.max(0, Math.min(1, (rawWorld.x - compHit.x + 28) / 56));
+          store.updateComponentParam(compHit.id, 'value', Math.round(frac * max));
+          return;
+        }
       }
       if (e.shiftKey) {
         store.toggleSelectComponent(compHit.id);
@@ -518,6 +572,8 @@ export function CircuitCanvas() {
         }
       }
       setDraggingProbe(null);
+    } else if (drag.kind === 'poke_button') {
+      store.updateComponentParam(drag.compId, 'pressed', false, false);
     }
     dragRef.current = { kind: 'none' };
   };

@@ -230,6 +230,7 @@ export interface CircuitStoreState {
   // Simulation & Settings
   toggleSimRunning: () => void;
   rewindSimulation: () => void;
+  stepDigitalClock: () => void;
   setSimSpeed: (speed: number) => void;
   setConventionalCurrent: (v: boolean) => void;
   setIecSymbols: (v: boolean) => void;
@@ -669,6 +670,9 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
   rewindSimulation: () => {
     sharedSimClient.rewind();
     set({ simRunning: false });
+  },
+  stepDigitalClock: () => {
+    sharedSimClient.stepClock();
   },
   setSimSpeed: (simSpeed) => set({ simSpeed }),
   setConventionalCurrent: (conventionalCurrent) => set({ conventionalCurrent }),

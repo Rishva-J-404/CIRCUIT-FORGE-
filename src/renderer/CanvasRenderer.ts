@@ -82,19 +82,59 @@ export function renderCircuitCanvas(
 
   drawDotGrid(ctx, viewLeft, viewTop, viewRight, viewBottom, zoom);
 
-  // 2. Wires with voltage color-coding and animated current dots
+  // 2. Wires with voltage / 4-state digital color-coding and animated current dots
   for (const w of doc.wires) {
     const selected = overlay.selectedWireIds.has(w.id);
+    const dig = overlay.simFrame?.wireLogic?.[w.id];
     const nodeId = overlay.simFrame?.wireNodeMap[w.id];
     const nodeV = nodeId !== undefined ? overlay.simFrame?.nodeVoltages[nodeId] ?? 0 : 0;
-    const wireColor = selected ? '#FFFF00' : overlay.simFrame ? voltageToColor(nodeV) : '#595959';
 
+    let wireColor = selected ? '#FFFF00' : '#595959';
+    let isBus = false;
+    let isHiZ = false;
+    if (!selected && overlay.simFrame) {
+      if (dig && Math.abs(nodeV) < 1e-6 && Math.abs(overlay.simFrame.wireCurrents[w.id] ?? 0) < 1e-7) {
+        isBus = dig.width > 1;
+        isHiZ = dig.state === 'Z';
+        wireColor =
+          dig.state === 'E'
+            ? '#FF4D4F'
+            : dig.state === '1'
+              ? '#40EA40'
+              : dig.state === 'Z'
+                ? '#4BA3FF'
+                : dig.state === 'BUS'
+                  ? '#3FD98D'
+                  : '#595959';
+      } else {
+        wireColor = voltageToColor(nodeV);
+      }
+    }
+
+    ctx.save();
     ctx.strokeStyle = wireColor;
-    ctx.lineWidth = selected ? 2.4 : 1.7;
+    ctx.lineWidth = selected ? 2.6 : isBus ? 2.8 : 1.7;
+    if (isHiZ) ctx.setLineDash([4, 3]);
     ctx.beginPath();
     ctx.moveTo(w.x1, w.y1);
     ctx.lineTo(w.x2, w.y2);
     ctx.stroke();
+    ctx.restore();
+
+    if (dig && isBus && !selected) {
+      const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
+      if (len >= 28) {
+        const mx = (w.x1 + w.x2) / 2;
+        const my = (w.y1 + w.y2) / 2;
+        ctx.fillStyle = '#0D1117';
+        ctx.fillRect(mx - 12, my - 6, 24, 12);
+        ctx.fillStyle = '#9FE8B8';
+        ctx.font = '9px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(dig.label.slice(0, 4), mx, my);
+      }
+    }
 
     // Animated current dots along conducting wires
     const rawI = overlay.simFrame?.wireCurrents[w.id] ?? 0;
@@ -163,7 +203,8 @@ export function renderCircuitCanvas(
       selected,
       iecSymbols: overlay.iecSymbols,
       params: inst.params,
-      glowIntensity: overlay.simFrame?.glowIntensity[inst.id]
+      glowIntensity: overlay.simFrame?.glowIntensity[inst.id],
+      displayState: overlay.simFrame?.digitalDisplays?.[inst.id]
     });
     ctx.restore();
 
