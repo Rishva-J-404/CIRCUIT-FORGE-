@@ -8,7 +8,13 @@ import {
   snapPoint
 } from '@/core/wireGeometry';
 import { COMPONENT_DEF_MAP } from '@/registry/componentCatalog';
-import { renderCircuitCanvas, screenToWorld } from '@/renderer/CanvasRenderer';
+import { SimFrameSnapshot } from '@/engine/worker/SimEngine';
+import { sharedSimClient } from '@/engine/worker/simClient';
+import {
+  getProbeAnchorWorld,
+  renderCircuitCanvas,
+  screenToWorld
+} from '@/renderer/CanvasRenderer';
 import { useCircuitStore } from '@/store/circuitStore';
 import { AnalogRotaryDial } from './AnalogRotaryDial';
 import { ParameterEditor } from './ParameterEditor';
@@ -17,7 +23,8 @@ type DragMode =
   | { kind: 'none' }
   | { kind: 'pan'; startX: number; startY: number; origPanX: number; origPanY: number }
   | { kind: 'move'; startWorld: Point; lastStep: Point; beforeDoc: CircuitDocument }
-  | { kind: 'marquee'; startWorld: Point; currentWorld: Point; additive: boolean };
+  | { kind: 'marquee'; startWorld: Point; currentWorld: Point; additive: boolean }
+  | { kind: 'probe'; probeId: string; cursor: Point };
 
 export function CircuitCanvas() {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -32,12 +39,17 @@ export function CircuitCanvas() {
   const wireStart = useCircuitStore((s) => s.wireStart);
   const wirePreferHoriz = useCircuitStore((s) => s.wirePreferHoriz);
   const iecSymbols = useCircuitStore((s) => s.iecSymbols);
+  const conventionalCurrent = useCircuitStore((s) => s.conventionalCurrent);
   const simRunning = useCircuitStore((s) => s.simRunning);
 
   const [size, setSize] = useState({ width: 800, height: 600 });
   const [hoveredPin, setHoveredPin] = useState<Point | null>(null);
   const [cursorWorld, setCursorWorld] = useState<Point | null>(null);
   const [marqueeRect, setMarqueeRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [draggingProbe, setDraggingProbe] = useState<{ probeId: string; cursor: Point } | null>(null);
+  const simFrameRef = useRef<SimFrameSnapshot | null>(sharedSimClient.getLatestFrame());
+  const [renderTick, setRenderTick] = useState(0);
+  const animPhaseRef = useRef(0);
 
   const dragRef = useRef<DragMode>({ kind: 'none' });
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -139,6 +151,30 @@ export function CircuitCanvas() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // Subscribe to simulation frames and drive 60fps animation loop when running
+  useEffect(() => {
+    const unsub = sharedSimClient.subscribe((frame) => {
+      simFrameRef.current = frame;
+      setRenderTick((t) => (t + 1) & 0xfffffff);
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (!simRunning) return;
+    let rafId = 0;
+    let lastTs = performance.now();
+    const loop = (now: number) => {
+      const dt = Math.min(0.05, (now - lastTs) / 1000);
+      lastTs = now;
+      animPhaseRef.current += dt;
+      setRenderTick((t) => (t + 1) & 0xfffffff);
+      rafId = requestAnimationFrame(loop);
+    };
+    rafId = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(rafId);
+  }, [simRunning]);
+
   // Draw Canvas2D frame
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -171,9 +207,12 @@ export function CircuitCanvas() {
         placingDef: placingDefId ? COMPONENT_DEF_MAP.get(placingDefId) ?? null : null,
         placingPos: cursorWorld,
         marqueeRect,
+        draggingProbe,
         iecSymbols,
+        conventionalCurrent,
         simRunning,
-        animTimeSec: performance.now() / 1000
+        simFrame: simFrameRef.current,
+        animPhase: animPhaseRef.current
       }
     );
     ctx.restore();
@@ -189,8 +228,11 @@ export function CircuitCanvas() {
     wirePreferHoriz,
     placingDefId,
     marqueeRect,
+    draggingProbe,
     iecSymbols,
-    simRunning
+    conventionalCurrent,
+    simRunning,
+    renderTick
   ]);
 
   const findNearestSnapPin = (world: Point): Point | null => {
@@ -275,6 +317,20 @@ export function CircuitCanvas() {
 
     const pinHit = findNearestSnapPin(rawWorld);
 
+    // Drag existing probe badge onto another component or wire
+    for (let i = 0; i < store.doc.probes.length; i++) {
+      const p = store.doc.probes[i];
+      const anchor = getProbeAnchorWorld(p.targetType, p.targetId, store.doc, COMPONENT_DEF_MAP);
+      if (anchor) {
+        const offsetX = p.targetType === 'component' ? i * 6 : 0;
+        if (Math.hypot(rawWorld.x - (anchor.x + offsetX), rawWorld.y - anchor.y) <= 8) {
+          dragRef.current = { kind: 'probe', probeId: p.id, cursor: rawWorld };
+          setDraggingProbe({ probeId: p.id, cursor: rawWorld });
+          return;
+        }
+      }
+    }
+
     // Complete an active wire route
     if (store.wireStart) {
       const target = pinHit ?? snapped;
@@ -291,6 +347,20 @@ export function CircuitCanvas() {
     // Check component click
     const compHit = hitTestComponent(rawWorld, store.doc.components, COMPONENT_DEF_MAP);
     if (compHit) {
+      if (store.toolMode === 'poke') {
+        if (compHit.defId === 'switch_spst' || compHit.defId === 'button_no') {
+          store.updateComponentParam(compHit.id, 'closed', !compHit.params.closed);
+          return;
+        }
+        if (compHit.defId === 'switch_spdt') {
+          store.updateComponentParam(
+            compHit.id,
+            'position',
+            compHit.params.position === 'b' ? 'a' : 'b'
+          );
+          return;
+        }
+      }
       if (e.shiftKey) {
         store.toggleSelectComponent(compHit.id);
       } else if (!store.selectedComponentIds.includes(compHit.id)) {
@@ -398,6 +468,9 @@ export function CircuitCanvas() {
         w: Math.abs(rawWorld.x - drag.startWorld.x),
         h: Math.abs(rawWorld.y - drag.startWorld.y)
       });
+    } else if (drag.kind === 'probe') {
+      drag.cursor = rawWorld;
+      setDraggingProbe({ probeId: drag.probeId, cursor: rawWorld });
     }
   };
 
@@ -427,6 +500,24 @@ export function CircuitCanvas() {
       }
       store.selectRect(compIds, [], drag.additive);
       setMarqueeRect(null);
+    } else if (drag.kind === 'probe') {
+      const compTarget = hitTestComponent(drag.cursor, store.doc.components, COMPONENT_DEF_MAP);
+      if (compTarget) {
+        const probe = store.doc.probes.find((p) => p.id === drag.probeId);
+        const suffix = probe?.kind === 'current' ? 'I' : 'V';
+        store.moveProbeTarget(
+          drag.probeId,
+          'component',
+          compTarget.id,
+          `${compTarget.label || compTarget.id} (${suffix})`
+        );
+      } else {
+        const wireTarget = hitTestWire(drag.cursor, store.doc.wires);
+        if (wireTarget) {
+          store.moveProbeTarget(drag.probeId, 'node', wireTarget.id, 'Node V');
+        }
+      }
+      setDraggingProbe(null);
     }
     dragRef.current = { kind: 'none' };
   };

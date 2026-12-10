@@ -16,7 +16,7 @@ import { formatSI } from '@/core/units';
 import { COMPONENT_DEF_MAP } from '@/registry/componentCatalog';
 import { useCircuitStore } from '@/store/circuitStore';
 
-const SPEED_STEPS = [0.001, 0.005, 0.02, 0.1, 0.5, 1, 2];
+const SPEED_STEPS = [0.0005, 0.001, 0.005, 0.02, 0.1, 0.5, 1];
 
 export function BottomActionBar() {
   const selectedIds = useCircuitStore((s) => s.selectedComponentIds);
@@ -34,6 +34,7 @@ export function BottomActionBar() {
   const copySelected = useCircuitStore((s) => s.copySelected);
   const deleteSelected = useCircuitStore((s) => s.deleteSelected);
   const toggleProbe = useCircuitStore((s) => s.toggleComponentProbe);
+  const toggleWireProbe = useCircuitStore((s) => s.toggleWireProbe);
   const toggleSimRunning = useCircuitStore((s) => s.toggleSimRunning);
   const rewindSimulation = useCircuitStore((s) => s.rewindSimulation);
   const setSimSpeed = useCircuitStore((s) => s.setSimSpeed);
@@ -45,8 +46,15 @@ export function BottomActionBar() {
     selectedIds.length === 1 ? components.find((c) => c.id === selectedIds[0]) : undefined;
   const singleDef = singleComp ? COMPONENT_DEF_MAP.get(singleComp.defId) : undefined;
   const hasSelection = selectedIds.length > 0 || selectedWires.length > 0;
-  const isProbed =
-    singleComp && probes.some((p) => p.targetType === 'component' && p.targetId === singleComp.id);
+  const isProbedV =
+    singleComp &&
+    probes.some((p) => p.targetType === 'component' && p.targetId === singleComp.id && p.kind === 'voltage');
+  const isProbedI =
+    singleComp &&
+    probes.some((p) => p.targetType === 'component' && p.targetId === singleComp.id && p.kind === 'current');
+  const singleWireId = selectedWires.length === 1 ? selectedWires[0] : undefined;
+  const isWireProbed =
+    singleWireId && probes.some((p) => p.targetType === 'node' && p.targetId === singleWireId);
 
   const cycleSpeed = () => {
     const idx = SPEED_STEPS.findIndex((s) => s >= simSpeed - 1e-9);
@@ -60,12 +68,34 @@ export function BottomActionBar() {
         {hasSelection ? (
           <>
             {singleComp && (
+              <>
+                <button
+                  type="button"
+                  className={`cf-btn-icon ${isProbedV ? 'active' : ''}`}
+                  title="Probe voltage (W)"
+                  aria-label="Probe component voltage"
+                  onClick={() => toggleProbe(singleComp.id, 'voltage')}
+                >
+                  <Eye size={16} />
+                </button>
+                <button
+                  type="button"
+                  className={`cf-btn-icon ${isProbedI ? 'active' : ''}`}
+                  title="Probe current"
+                  aria-label="Probe component current"
+                  onClick={() => toggleProbe(singleComp.id, 'current')}
+                >
+                  <span style={{ fontSize: 11, fontWeight: 700, fontFamily: 'var(--cf-font-mono)' }}>I</span>
+                </button>
+              </>
+            )}
+            {singleWireId && (
               <button
                 type="button"
-                className={`cf-btn-icon ${isProbed ? 'active' : ''}`}
-                title="Toggle oscilloscope probe (W)"
-                aria-label="Toggle oscilloscope probe"
-                onClick={() => toggleProbe(singleComp.id)}
+                className={`cf-btn-icon ${isWireProbed ? 'active' : ''}`}
+                title="Probe node voltage"
+                aria-label="Probe wire voltage"
+                onClick={() => toggleWireProbe(singleWireId)}
               >
                 <Eye size={16} />
               </button>

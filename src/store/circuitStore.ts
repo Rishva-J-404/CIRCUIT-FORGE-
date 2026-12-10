@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { sharedSimClient } from '@/engine/worker/simClient';
 import {
   CircuitDocument,
   ComponentInstance,
@@ -85,7 +86,24 @@ export function createStarterDocument(): CircuitDocument {
     thresholds: { family: '5V_CMOS', ...LOGIC_FAMILY_PRESETS['5V_CMOS'] },
     components,
     wires: normalizeWires(rawWires, pins, (i) => `w_init_${i}`),
-    probes: []
+    probes: [
+      {
+        id: 'prb_v_led',
+        targetType: 'component',
+        targetId: 'cmp_led_0',
+        kind: 'voltage',
+        color: '#8080FF',
+        label: 'D1 (V)'
+      },
+      {
+        id: 'prb_i_led',
+        targetType: 'component',
+        targetId: 'cmp_led_0',
+        kind: 'current',
+        color: '#40EA40',
+        label: 'D1 (I)'
+      }
+    ]
   };
 }
 
@@ -194,7 +212,15 @@ export interface CircuitStoreState {
   pasteClipboard: () => void;
   updateComponentParam: (componentId: string, key: string, value: ParameterValue, pushUndo?: boolean) => void;
   updateComponentLabel: (componentId: string, label: string) => void;
-  toggleComponentProbe: (componentId: string) => void;
+  toggleComponentProbe: (componentId: string, kind?: 'voltage' | 'current') => void;
+  toggleWireProbe: (wireId: string) => void;
+  moveProbeTarget: (
+    probeId: string,
+    targetType: 'node' | 'component',
+    targetId: string,
+    label: string
+  ) => void;
+  removeProbe: (probeId: string) => void;
 
   // Wiring
   setWireStart: (pt: Point | null) => void;
@@ -237,7 +263,7 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
   settingsOpen: false,
   activeWorkbenchModal: 'none',
   simRunning: true,
-  simSpeed: 1,
+  simSpeed: 0.005, // 5 ms/s default
   conventionalCurrent: true,
   iecSymbols: false,
 
@@ -544,11 +570,13 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
       }
     })),
 
-  toggleComponentProbe: (componentId) =>
+  toggleComponentProbe: (componentId, kind = 'voltage') =>
     set((s) => {
       const existing = s.doc.probes.find(
-        (p) => p.targetType === 'component' && p.targetId === componentId
+        (p) => p.targetType === 'component' && p.targetId === componentId && p.kind === kind
       );
+      const baseLabel =
+        s.doc.components.find((c) => c.id === componentId)?.label || componentId;
       const nextProbes: ProbeChannel[] = existing
         ? s.doc.probes.filter((p) => p.id !== existing.id)
         : [
@@ -557,10 +585,9 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
               id: nextId('prb'),
               targetType: 'component',
               targetId: componentId,
-              kind: 'voltage',
+              kind,
               color: SCOPE_COLORS[s.doc.probes.length % SCOPE_COLORS.length],
-              label:
-                s.doc.components.find((c) => c.id === componentId)?.label || componentId
+              label: `${baseLabel} (${kind === 'current' ? 'I' : 'V'})`
             }
           ];
       return {
@@ -569,6 +596,53 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
         doc: { ...s.doc, probes: nextProbes, updatedAt: Date.now() }
       };
     }),
+
+  toggleWireProbe: (wireId) =>
+    set((s) => {
+      const existing = s.doc.probes.find(
+        (p) => p.targetType === 'node' && p.targetId === wireId
+      );
+      const nextProbes: ProbeChannel[] = existing
+        ? s.doc.probes.filter((p) => p.id !== existing.id)
+        : [
+            ...s.doc.probes,
+            {
+              id: nextId('prb'),
+              targetType: 'node',
+              targetId: wireId,
+              kind: 'voltage',
+              color: SCOPE_COLORS[s.doc.probes.length % SCOPE_COLORS.length],
+              label: `Node ${s.doc.probes.length + 1}`
+            }
+          ];
+      return {
+        undoStack: pushUndoDoc(s.undoStack, s.doc),
+        redoStack: [],
+        doc: { ...s.doc, probes: nextProbes, updatedAt: Date.now() }
+      };
+    }),
+
+  moveProbeTarget: (probeId, targetType, targetId, label) =>
+    set((s) => ({
+      undoStack: pushUndoDoc(s.undoStack, s.doc),
+      redoStack: [],
+      doc: {
+        ...s.doc,
+        probes: s.doc.probes.map((p) =>
+          p.id === probeId
+            ? { ...p, targetType, targetId, kind: targetType === 'node' ? 'voltage' : p.kind, label }
+            : p
+        ),
+        updatedAt: Date.now()
+      }
+    })),
+
+  removeProbe: (probeId) =>
+    set((s) => ({
+      undoStack: pushUndoDoc(s.undoStack, s.doc),
+      redoStack: [],
+      doc: { ...s.doc, probes: s.doc.probes.filter((p) => p.id !== probeId), updatedAt: Date.now() }
+    })),
 
   setWireStart: (wireStart) => set({ wireStart }),
   setWirePreferHoriz: (wirePreferHoriz) => set({ wirePreferHoriz }),
@@ -592,7 +666,10 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
     }),
 
   toggleSimRunning: () => set((s) => ({ simRunning: !s.simRunning })),
-  rewindSimulation: () => set({ simRunning: false }),
+  rewindSimulation: () => {
+    sharedSimClient.rewind();
+    set({ simRunning: false });
+  },
   setSimSpeed: (simSpeed) => set({ simSpeed }),
   setConventionalCurrent: (conventionalCurrent) => set({ conventionalCurrent }),
   setIecSymbols: (iecSymbols) => set({ iecSymbols }),
@@ -639,3 +716,34 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
       };
     })
 }));
+
+// Keep simulation worker synced with document, run state, and speed
+let prevSyncDoc: CircuitDocument | null = null;
+let prevSyncRun: boolean | null = null;
+let prevSyncSpeed: number | null = null;
+
+useCircuitStore.subscribe((state) => {
+  if (state.doc !== prevSyncDoc) {
+    prevSyncDoc = state.doc;
+    sharedSimClient.setDocument(state.doc);
+  }
+  if (state.simSpeed !== prevSyncSpeed) {
+    prevSyncSpeed = state.simSpeed;
+    sharedSimClient.setSpeed(state.simSpeed);
+  }
+  if (state.simRunning !== prevSyncRun) {
+    prevSyncRun = state.simRunning;
+    sharedSimClient.setRunning(state.simRunning);
+  }
+});
+
+// Initialize simulation immediately on store load
+{
+  const s = useCircuitStore.getState();
+  prevSyncDoc = s.doc;
+  prevSyncRun = s.simRunning;
+  prevSyncSpeed = s.simSpeed;
+  sharedSimClient.setDocument(s.doc);
+  sharedSimClient.setSpeed(s.simSpeed);
+  sharedSimClient.setRunning(s.simRunning);
+}

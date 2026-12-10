@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { BottomActionBar } from '@/components/BottomActionBar';
 import { CircuitCanvas } from '@/components/CircuitCanvas';
 import { ComponentPalette } from '@/components/ComponentPalette';
+import { OscilloscopePanel } from '@/components/OscilloscopePanel';
 import { SettingsModal } from '@/components/SettingsModal';
 import { SubHeaderRail } from '@/components/SubHeaderRail';
 import { TopBar } from '@/components/TopBar';
@@ -25,6 +26,7 @@ export function App() {
       <main className="cf-workspace">
         <ComponentPalette />
         <div className="cf-editor-area">
+          <OscilloscopePanel />
           <CircuitCanvas />
           <BottomActionBar />
         </div>

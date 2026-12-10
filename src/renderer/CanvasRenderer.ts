@@ -5,6 +5,8 @@ import {
   MAJOR_GRID_STEP,
   Point
 } from '@/core/types';
+import { formatSI } from '@/core/units';
+import { SimFrameSnapshot } from '@/engine/worker/SimEngine';
 import {
   computeJunctionPoints,
   getComponentWorldBounds,
@@ -23,9 +25,18 @@ export interface RenderOverlayState {
   placingDef: ComponentDef | null;
   placingPos: Point | null;
   marqueeRect: { x: number; y: number; w: number; h: number } | null;
+  draggingProbe?: { probeId: string; cursor: Point } | null;
   iecSymbols: boolean;
+  conventionalCurrent: boolean;
   simRunning: boolean;
-  animTimeSec: number;
+  simFrame: SimFrameSnapshot | null;
+  animPhase: number;
+}
+
+function voltageToColor(v: number): string {
+  if (v > 0.15) return '#40EA40';
+  if (v < -0.15) return '#8080FF';
+  return '#595959';
 }
 
 export function screenToWorld(
@@ -71,15 +82,43 @@ export function renderCircuitCanvas(
 
   drawDotGrid(ctx, viewLeft, viewTop, viewRight, viewBottom, zoom);
 
-  // 2. Wires
+  // 2. Wires with voltage color-coding and animated current dots
   for (const w of doc.wires) {
     const selected = overlay.selectedWireIds.has(w.id);
-    ctx.strokeStyle = selected ? '#FFFF00' : '#595959';
+    const nodeId = overlay.simFrame?.wireNodeMap[w.id];
+    const nodeV = nodeId !== undefined ? overlay.simFrame?.nodeVoltages[nodeId] ?? 0 : 0;
+    const wireColor = selected ? '#FFFF00' : overlay.simFrame ? voltageToColor(nodeV) : '#595959';
+
+    ctx.strokeStyle = wireColor;
     ctx.lineWidth = selected ? 2.4 : 1.7;
     ctx.beginPath();
     ctx.moveTo(w.x1, w.y1);
     ctx.lineTo(w.x2, w.y2);
     ctx.stroke();
+
+    // Animated current dots along conducting wires
+    const rawI = overlay.simFrame?.wireCurrents[w.id] ?? 0;
+    if (Math.abs(rawI) > 1e-6) {
+      const signedI = overlay.conventionalCurrent ? rawI : -rawI;
+      const dx = w.x2 - w.x1;
+      const dy = w.y2 - w.y1;
+      const len = Math.hypot(dx, dy);
+      if (len >= 6) {
+        const ux = dx / len;
+        const uy = dy / len;
+        const spacing = 16;
+        const dir = signedI >= 0 ? 1 : -1;
+        // Scale dot phase by log magnitude for crisp readability from uA to A
+        const speedMag = Math.min(4.5, 0.35 + Math.log10(1 + Math.abs(signedI) * 5000));
+        const shift = (((dir * overlay.animPhase * speedMag * 28) % spacing) + spacing) % spacing;
+        ctx.fillStyle = '#40EA40';
+        for (let d = shift; d < len; d += spacing) {
+          ctx.beginPath();
+          ctx.arc(w.x1 + ux * d, w.y1 + uy * d, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
   }
 
   // 3. Pin points & T-junction dots
@@ -123,27 +162,52 @@ export function renderCircuitCanvas(
       color: '#D5D9E0',
       selected,
       iecSymbols: overlay.iecSymbols,
-      params: inst.params
+      params: inst.params,
+      glowIntensity: overlay.simFrame?.glowIntensity[inst.id]
     });
     ctx.restore();
 
-    // Terminal dots
+    // Terminal dots colored by live pin node voltage
     const worldPins = getComponentWorldPins(inst, def);
     for (const pin of worldPins) {
-      ctx.fillStyle = selected ? '#FFFF00' : '#8080FF';
+      const nId = overlay.simFrame?.pinNodeMap[`${inst.id}:${pin.id}`];
+      const v = nId !== undefined ? overlay.simFrame?.nodeVoltages[nId] ?? 0 : 0;
+      ctx.fillStyle = selected ? '#FFFF00' : overlay.simFrame ? voltageToColor(v) : '#8080FF';
       ctx.beginPath();
-      ctx.arc(pin.x, pin.y, 2.1, 0, Math.PI * 2);
+      ctx.arc(pin.x, pin.y, 2.3, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // Component annotation (EveryCircuit style unit/label)
-    const note = getComponentAnnotation(inst, def);
+    let note = getComponentAnnotation(inst, def);
+    if (overlay.simFrame) {
+      if (inst.defId === 'voltmeter' && worldPins.length >= 2) {
+        const np = overlay.simFrame.pinNodeMap[`${inst.id}:${worldPins[0].id}`] ?? 0;
+        const nn = overlay.simFrame.pinNodeMap[`${inst.id}:${worldPins[1].id}`] ?? 0;
+        const dv = (overlay.simFrame.nodeVoltages[np] ?? 0) - (overlay.simFrame.nodeVoltages[nn] ?? 0);
+        note = formatSI(dv, 'V');
+      } else if (inst.defId === 'amperemeter') {
+        const cur = overlay.simFrame.branchCurrents[inst.id] ?? 0;
+        note = formatSI(cur, 'A');
+      }
+    }
     if (note) {
       ctx.fillStyle = selected ? '#FFFF00' : inst.defId === 'ground' ? '#8080FF' : '#9AA1AD';
       ctx.font = '11px Montserrat, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
       ctx.fillText(note, inst.x, b.y - 5);
+    }
+
+    // Floating probe badge indicators above probed components
+    const compProbes = doc.probes.filter((p) => p.targetType === 'component' && p.targetId === inst.id);
+    if (compProbes.length > 0) {
+      compProbes.forEach((p, idx) => {
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(b.x + 6 + idx * 10, b.y - 8, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      });
     }
 
     if (selected) {
@@ -214,7 +278,59 @@ export function renderCircuitCanvas(
     ctx.restore();
   }
 
+  // 9. Wire probe badges + active probe drag tether
+  for (const p of doc.probes) {
+    if (p.targetType !== 'node') continue;
+    const w = doc.wires.find((wire) => wire.id === p.targetId);
+    if (!w) continue;
+    const mx = (w.x1 + w.x2) / 2;
+    const my = (w.y1 + w.y2) / 2;
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(mx, my - 8, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  if (overlay.draggingProbe) {
+    const p = doc.probes.find((pr) => pr.id === overlay.draggingProbe!.probeId);
+    ctx.save();
+    ctx.strokeStyle = p?.color ?? '#8080FF';
+    ctx.fillStyle = p?.color ?? '#8080FF';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 3]);
+    const anchor = getProbeAnchorWorld(p?.targetType, p?.targetId, doc, defs);
+    if (anchor) {
+      ctx.beginPath();
+      ctx.moveTo(anchor.x, anchor.y);
+      ctx.lineTo(overlay.draggingProbe.cursor.x, overlay.draggingProbe.cursor.y);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.arc(overlay.draggingProbe.cursor.x, overlay.draggingProbe.cursor.y, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   ctx.restore();
+}
+
+export function getProbeAnchorWorld(
+  targetType: 'node' | 'component' | undefined,
+  targetId: string | undefined,
+  doc: CircuitDocument,
+  defs: ReadonlyMap<string, ComponentDef>
+): Point | null {
+  if (!targetType || !targetId) return null;
+  if (targetType === 'component') {
+    const inst = doc.components.find((c) => c.id === targetId);
+    const def = inst ? defs.get(inst.defId) : undefined;
+    if (!inst || !def) return null;
+    const b = getComponentWorldBounds(inst, def);
+    return { x: b.x + 8, y: b.y - 8 };
+  }
+  const w = doc.wires.find((wire) => wire.id === targetId);
+  if (!w) return null;
+  return { x: (w.x1 + w.x2) / 2, y: (w.y1 + w.y2) / 2 - 8 };
 }
 
 function drawDotGrid(

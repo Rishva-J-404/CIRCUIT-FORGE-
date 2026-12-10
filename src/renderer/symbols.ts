@@ -146,17 +146,28 @@ export function drawComponentSymbol(
       break;
     }
 
-    case 'capacitor': {
+    case 'capacitor':
+    case 'polarized_capacitor': {
       ctx.beginPath();
       ctx.moveTo(-30, 0);
       ctx.lineTo(-4, 0);
       ctx.moveTo(-4, -12);
       ctx.lineTo(-4, 12);
-      ctx.moveTo(4, -12);
-      ctx.lineTo(4, 12);
-      ctx.moveTo(4, 0);
-      ctx.lineTo(30, 0);
-      ctx.stroke();
+      if (kind === 'polarized_capacitor') {
+        ctx.moveTo(6, -12);
+        ctx.quadraticCurveTo(1, 0, 6, 12);
+        ctx.moveTo(4, 0);
+        ctx.lineTo(30, 0);
+        ctx.stroke();
+        ctx.font = 'bold 10px JetBrains Mono, monospace';
+        ctx.fillText('+', -12, -9);
+      } else {
+        ctx.moveTo(4, -12);
+        ctx.lineTo(4, 12);
+        ctx.moveTo(4, 0);
+        ctx.lineTo(30, 0);
+        ctx.stroke();
+      }
       break;
     }
 
@@ -174,6 +185,20 @@ export function drawComponentSymbol(
     }
 
     case 'lamp': {
+      const glow = opts.glowIntensity ?? 0;
+      if (glow > 0.02) {
+        const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
+        g.addColorStop(0, '#FFE066');
+        g.addColorStop(0.55, 'rgba(255, 204, 68, 0.35)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.save();
+        ctx.globalAlpha = Math.min(0.95, glow);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
       ctx.beginPath();
       ctx.moveTo(-20, 0);
       ctx.lineTo(-11, 0);
@@ -215,7 +240,8 @@ export function drawComponentSymbol(
       break;
     }
 
-    case 'switch_spst': {
+    case 'switch_spst':
+    case 'button_no': {
       const closed = Boolean(params.closed);
       ctx.beginPath();
       ctx.moveTo(-30, 0);
@@ -228,27 +254,77 @@ export function drawComponentSymbol(
       ctx.arc(12, 0, 2.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
+      if (kind === 'button_no') {
+        const y = closed ? 0 : -8;
+        ctx.moveTo(-11, y);
+        ctx.lineTo(11, y);
+        ctx.moveTo(0, y);
+        ctx.lineTo(0, y - 6);
+      } else {
+        ctx.moveTo(-10, 0);
+        ctx.lineTo(11, closed ? 0 : -11);
+      }
+      ctx.stroke();
+      break;
+    }
+
+    case 'switch_spdt': {
+      const posB = params.position === 'b';
+      ctx.beginPath();
+      ctx.moveTo(-30, 0);
+      ctx.lineTo(-12, 0);
+      ctx.moveTo(12, -10);
+      ctx.lineTo(30, -10);
+      ctx.moveTo(12, 10);
+      ctx.lineTo(30, 10);
       ctx.moveTo(-10, 0);
-      ctx.lineTo(11, closed ? 0 : -11);
+      ctx.lineTo(12, posB ? 10 : -10);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(-12, 0, 2.2, 0, Math.PI * 2);
+      ctx.arc(12, -10, 2.2, 0, Math.PI * 2);
+      ctx.arc(12, 10, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'relay': {
+      ctx.strokeRect(-18, -26, 36, 52);
+      ctx.beginPath();
+      ctx.moveTo(-30, -20);
+      ctx.lineTo(-10, -20);
+      ctx.moveTo(10, -20);
+      ctx.lineTo(30, -20);
+      ctx.moveTo(-10, -20);
+      ctx.lineTo(9, -26);
+      ctx.moveTo(-30, 20);
+      ctx.lineTo(-12, 20);
+      ctx.moveTo(12, 20);
+      ctx.lineTo(30, 20);
+      for (let i = 0; i < 3; i++) {
+        ctx.arc(-8 + i * 8, 20, 4, Math.PI, 0, false);
+      }
       ctx.stroke();
       break;
     }
 
     case 'diode':
+    case 'zener':
     case 'led': {
       const isLed = kind === 'led';
+      const isZener = kind === 'zener';
       const ledColor = isLed ? wavelengthToHex(Number(params.wavelength ?? 520)) : stroke;
-      if (isLed && (opts.glowIntensity ?? 0.35) > 0.02) {
-        const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 24);
-        const alpha = Math.min(0.85, opts.glowIntensity ?? 0.35);
+      if (isLed && (opts.glowIntensity ?? 0) > 0.02) {
+        const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 26);
+        const alpha = Math.min(0.95, opts.glowIntensity ?? 0);
         g.addColorStop(0, ledColor);
-        g.addColorStop(0.55, `${ledColor}55`);
+        g.addColorStop(0.55, `${ledColor}66`);
         g.addColorStop(1, 'rgba(0,0,0,0)');
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.arc(0, 0, 26, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
       }
@@ -261,6 +337,12 @@ export function drawComponentSymbol(
       ctx.lineTo(30, 0);
       ctx.moveTo(9, -10);
       ctx.lineTo(9, 10);
+      if (isZener) {
+        ctx.moveTo(9, -10);
+        ctx.lineTo(4, -14);
+        ctx.moveTo(9, 10);
+        ctx.lineTo(14, 14);
+      }
       ctx.stroke();
       ctx.beginPath();
       ctx.moveTo(-9, -10);
@@ -279,7 +361,8 @@ export function drawComponentSymbol(
       break;
     }
 
-    case 'npn': {
+    case 'npn':
+    case 'pnp': {
       ctx.beginPath();
       ctx.moveTo(-20, 0);
       ctx.lineTo(-5, 0);
@@ -294,15 +377,22 @@ export function drawComponentSymbol(
       ctx.stroke();
       // Emitter arrow
       ctx.beginPath();
-      ctx.moveTo(10, 16);
-      ctx.lineTo(3, 14);
-      ctx.lineTo(6, 9);
+      if (kind === 'npn') {
+        ctx.moveTo(10, 16);
+        ctx.lineTo(3, 14);
+        ctx.lineTo(6, 9);
+      } else {
+        ctx.moveTo(-5, -6);
+        ctx.lineTo(2, -14);
+        ctx.lineTo(5, -9);
+      }
       ctx.closePath();
       ctx.fill();
       break;
     }
 
-    case 'nmos': {
+    case 'nmos':
+    case 'pmos': {
       ctx.beginPath();
       ctx.moveTo(-20, 0);
       ctx.lineTo(-9, 0);
@@ -324,6 +414,58 @@ export function drawComponentSymbol(
       ctx.lineTo(10, 0);
       ctx.lineTo(10, 10);
       ctx.stroke();
+      if (kind === 'pmos') {
+        ctx.beginPath();
+        ctx.arc(-13, 0, 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'controlled_source': {
+      ctx.beginPath();
+      ctx.moveTo(-30, -20);
+      ctx.lineTo(-14, -20);
+      ctx.moveTo(-30, 20);
+      ctx.lineTo(-14, 20);
+      ctx.moveTo(30, -20);
+      ctx.lineTo(16, -20);
+      ctx.lineTo(16, -10);
+      ctx.moveTo(30, 20);
+      ctx.lineTo(16, 20);
+      ctx.lineTo(16, 10);
+      ctx.moveTo(16, -12);
+      ctx.lineTo(26, 0);
+      ctx.lineTo(16, 12);
+      ctx.lineTo(6, 0);
+      ctx.closePath();
+      ctx.stroke();
+      break;
+    }
+
+    case 'voltmeter':
+    case 'amperemeter': {
+      const isV = kind === 'voltmeter';
+      ctx.beginPath();
+      if (isV) {
+        ctx.moveTo(0, -30);
+        ctx.lineTo(0, -14);
+        ctx.moveTo(0, 14);
+        ctx.lineTo(0, 30);
+      } else {
+        ctx.moveTo(-30, 0);
+        ctx.lineTo(-14, 0);
+        ctx.moveTo(14, 0);
+        ctx.lineTo(30, 0);
+      }
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, 14, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.font = 'bold 12px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(isV ? 'V' : 'A', 0, 0.5);
       break;
     }
 

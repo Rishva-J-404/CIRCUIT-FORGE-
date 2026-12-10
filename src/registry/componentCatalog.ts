@@ -213,6 +213,22 @@ export const COMPONENT_DEFS: ComponentDef[] = [
     ]
   },
   {
+    id: 'polarized_capacitor',
+    name: 'Polarized Capacitor',
+    shortName: 'CPOL',
+    category: 'Passive & Reactive',
+    domain: 'analog',
+    symbol: 'polarized_capacitor',
+    width: 60,
+    height: 30,
+    keywords: ['electrolytic', 'cap', 'polarized'],
+    params: [{ key: 'capacitance', label: 'Capacitance', kind: 'number', unit: 'F', min: 1e-12, max: 100, defaultValue: 10e-6 }],
+    pins: [
+      { id: 'a', name: '+', x: -30, y: 0, role: 'analog' },
+      { id: 'b', name: '-', x: 30, y: 0, role: 'analog' }
+    ]
+  },
+  {
     id: 'inductor',
     name: 'Inductor',
     shortName: 'L',
@@ -285,6 +301,71 @@ export const COMPONENT_DEFS: ComponentDef[] = [
       { id: 'b', name: '2', x: 30, y: 0, role: 'analog' }
     ]
   },
+  {
+    id: 'switch_spdt',
+    name: 'SPDT Switch',
+    shortName: 'SPDT',
+    category: 'Switches & Relays',
+    domain: 'mixed',
+    symbol: 'switch_spdt',
+    width: 60,
+    height: 40,
+    keywords: ['switch', 'spdt', 'throw'],
+    params: [
+      {
+        key: 'position',
+        label: 'Throw',
+        kind: 'choice',
+        choices: [
+          { value: 'a', label: 'Top (A)', short: 'A' },
+          { value: 'b', label: 'Bottom (B)', short: 'B' }
+        ],
+        defaultValue: 'a'
+      }
+    ],
+    pins: [
+      { id: 'com', name: 'COM', x: -30, y: 0, role: 'analog' },
+      { id: 'no', name: 'A', x: 30, y: -10, role: 'analog' },
+      { id: 'nc', name: 'B', x: 30, y: 10, role: 'analog' }
+    ]
+  },
+  {
+    id: 'button_no',
+    name: 'Pushbutton (NO)',
+    shortName: 'BTN',
+    category: 'Switches & Relays',
+    domain: 'mixed',
+    symbol: 'button_no',
+    width: 60,
+    height: 30,
+    keywords: ['button', 'momentary', 'push'],
+    params: [{ key: 'closed', label: 'Pressed', kind: 'boolean', defaultValue: false }],
+    pins: [
+      { id: 'a', name: '1', x: -30, y: 0, role: 'analog' },
+      { id: 'b', name: '2', x: 30, y: 0, role: 'analog' }
+    ]
+  },
+  {
+    id: 'relay',
+    name: 'Relay (SPST)',
+    shortName: 'RLY',
+    category: 'Switches & Relays',
+    domain: 'analog',
+    symbol: 'relay',
+    width: 60,
+    height: 60,
+    keywords: ['relay', 'coil', 'solenoid'],
+    params: [
+      { key: 'von', label: 'Pickup V', kind: 'number', unit: 'V', min: 0.5, max: 100, defaultValue: 3 },
+      { key: 'rcoil', label: 'Coil R', kind: 'number', unit: 'Ω', min: 10, max: 1e5, defaultValue: 200 }
+    ],
+    pins: [
+      { id: 'c1', name: 'C+', x: -30, y: 20, role: 'analog' },
+      { id: 'c2', name: 'C-', x: 30, y: 20, role: 'analog' },
+      { id: 's1', name: 'S1', x: -30, y: -20, role: 'analog' },
+      { id: 's2', name: 'S2', x: 30, y: -20, role: 'analog' }
+    ]
+  },
 
   // ================= SEMICONDUCTORS =================
   {
@@ -298,6 +379,25 @@ export const COMPONENT_DEFS: ComponentDef[] = [
     height: 30,
     keywords: ['rectifier', 'pn', '1n4148'],
     params: [{ key: 'isat', label: 'Isat', kind: 'number', unit: 'A', min: 1e-16, max: 1e-6, defaultValue: 1e-12 }],
+    pins: [
+      { id: 'a', name: 'A', x: -30, y: 0, role: 'analog' },
+      { id: 'k', name: 'K', x: 30, y: 0, role: 'analog' }
+    ]
+  },
+  {
+    id: 'zener',
+    name: 'Zener Diode',
+    shortName: 'ZD',
+    category: 'Semiconductors',
+    domain: 'analog',
+    symbol: 'zener',
+    width: 60,
+    height: 30,
+    keywords: ['zener', 'regulator', 'breakdown'],
+    params: [
+      { key: 'vz', label: 'Vz', kind: 'number', unit: 'V', min: 1, max: 100, defaultValue: 5.1 },
+      { key: 'isat', label: 'Isat', kind: 'number', unit: 'A', min: 1e-16, max: 1e-6, defaultValue: 1e-12 }
+    ],
     pins: [
       { id: 'a', name: 'A', x: -30, y: 0, role: 'analog' },
       { id: 'k', name: 'K', x: 30, y: 0, role: 'analog' }
@@ -341,6 +441,23 @@ export const COMPONENT_DEFS: ComponentDef[] = [
     ]
   },
   {
+    id: 'pnp',
+    name: 'PNP Transistor',
+    shortName: 'PNP',
+    category: 'Semiconductors',
+    domain: 'analog',
+    symbol: 'pnp',
+    width: 40,
+    height: 60,
+    keywords: ['bjt', 'pnp', 'transistor'],
+    params: [{ key: 'beta', label: 'Beta (hFE)', kind: 'number', unit: '', min: 10, max: 1000, defaultValue: 100 }],
+    pins: [
+      { id: 'b', name: 'B', x: -20, y: 0, role: 'analog' },
+      { id: 'e', name: 'E', x: 10, y: -30, role: 'analog' },
+      { id: 'c', name: 'C', x: 10, y: 30, role: 'analog' }
+    ]
+  },
+  {
     id: 'nmos',
     name: 'NMOS MOSFET',
     shortName: 'NMOS',
@@ -358,6 +475,27 @@ export const COMPONENT_DEFS: ComponentDef[] = [
       { id: 'g', name: 'G', x: -20, y: 0, role: 'analog' },
       { id: 'd', name: 'D', x: 10, y: -30, role: 'analog' },
       { id: 's', name: 'S', x: 10, y: 30, role: 'analog' }
+    ]
+  },
+
+  {
+    id: 'pmos',
+    name: 'PMOS MOSFET',
+    shortName: 'PMOS',
+    category: 'Semiconductors',
+    domain: 'analog',
+    symbol: 'pmos',
+    width: 40,
+    height: 60,
+    keywords: ['mosfet', 'fet', 'p-channel'],
+    params: [
+      { key: 'vth', label: 'Vth', kind: 'number', unit: 'V', min: -10, max: -0.2, defaultValue: -1.5 },
+      { key: 'kp', label: 'K (A/V²)', kind: 'number', unit: 'A/V²', min: 1e-4, max: 10, defaultValue: 0.05 }
+    ],
+    pins: [
+      { id: 'g', name: 'G', x: -20, y: 0, role: 'analog' },
+      { id: 's', name: 'S', x: 10, y: -30, role: 'analog' },
+      { id: 'd', name: 'D', x: 10, y: 30, role: 'analog' }
     ]
   },
 
@@ -380,6 +518,75 @@ export const COMPONENT_DEFS: ComponentDef[] = [
       { id: 'inp', name: '+', x: -30, y: -10, role: 'analog' },
       { id: 'inn', name: '-', x: -30, y: 10, role: 'analog' },
       { id: 'out', name: 'OUT', x: 30, y: 0, role: 'analog' }
+    ]
+  },
+
+  {
+    id: 'vcvs',
+    name: 'VCVS',
+    shortName: 'VCVS',
+    category: 'Op-Amps & Controlled',
+    domain: 'analog',
+    symbol: 'controlled_source',
+    width: 60,
+    height: 60,
+    keywords: ['controlled', 'voltage', 'gain'],
+    params: [{ key: 'gain', label: 'Gain (V/V)', kind: 'number', unit: '', min: -1e5, max: 1e5, defaultValue: 2 }],
+    pins: [
+      { id: 'cp', name: 'C+', x: -30, y: -20, role: 'analog' },
+      { id: 'cn', name: 'C-', x: -30, y: 20, role: 'analog' },
+      { id: 'op', name: 'O+', x: 30, y: -20, role: 'analog' },
+      { id: 'on', name: 'O-', x: 30, y: 20, role: 'analog' }
+    ]
+  },
+  {
+    id: 'vccs',
+    name: 'VCCS',
+    shortName: 'VCCS',
+    category: 'Op-Amps & Controlled',
+    domain: 'analog',
+    symbol: 'controlled_source',
+    width: 60,
+    height: 60,
+    keywords: ['controlled', 'transconductance', 'gm'],
+    params: [{ key: 'gm', label: 'Gm (A/V)', kind: 'number', unit: 'S', min: -1e3, max: 1e3, defaultValue: 0.01 }],
+    pins: [
+      { id: 'cp', name: 'C+', x: -30, y: -20, role: 'analog' },
+      { id: 'cn', name: 'C-', x: -30, y: 20, role: 'analog' },
+      { id: 'op', name: 'O+', x: 30, y: -20, role: 'analog' },
+      { id: 'on', name: 'O-', x: 30, y: 20, role: 'analog' }
+    ]
+  },
+  {
+    id: 'voltmeter',
+    name: 'Voltmeter',
+    shortName: 'VM',
+    category: 'Op-Amps & Controlled',
+    domain: 'analog',
+    symbol: 'voltmeter',
+    width: 40,
+    height: 60,
+    keywords: ['meter', 'voltage', 'measure'],
+    params: [],
+    pins: [
+      { id: 'pos', name: '+', x: 0, y: -30, role: 'analog' },
+      { id: 'neg', name: '-', x: 0, y: 30, role: 'analog' }
+    ]
+  },
+  {
+    id: 'amperemeter',
+    name: 'Amperemeter',
+    shortName: 'AM',
+    category: 'Op-Amps & Controlled',
+    domain: 'analog',
+    symbol: 'amperemeter',
+    width: 60,
+    height: 40,
+    keywords: ['meter', 'current', 'ammeter'],
+    params: [],
+    pins: [
+      { id: 'a', name: '+', x: -30, y: 0, role: 'analog' },
+      { id: 'b', name: '-', x: 30, y: 0, role: 'analog' }
     ]
   },
 
