@@ -12,6 +12,7 @@ import {
   ParameterValue,
   Point,
   ProbeChannel,
+  SubcircuitDef,
   WireSegment
 } from '@/core/types';
 import { COMPONENT_DEF_MAP } from '@/registry/componentCatalog';
@@ -190,6 +191,8 @@ export interface CircuitStoreState {
   loadStarterCircuit: () => void;
   loadDocument: (doc: CircuitDocument) => void;
   setCustomThresholds: (partial: Partial<Omit<BridgeThresholds, 'family'>>) => void;
+  saveSubcircuitDef: (sub: SubcircuitDef) => void;
+  removeSubcircuitDef: (id: string) => void;
 
   // Camera
   setCamera: (partial: Partial<CameraState>) => void;
@@ -336,6 +339,30 @@ export const useCircuitStore = create<CircuitStoreState>((set, get) => ({
       doc: {
         ...s.doc,
         thresholds: { ...s.doc.thresholds, family: 'CUSTOM', ...partial },
+        updatedAt: Date.now()
+      }
+    })),
+
+  saveSubcircuitDef: (sub) =>
+    set((s) => {
+      const existing = s.doc.subcircuits ?? [];
+      const nextSubs = existing.some((x) => x.id === sub.id)
+        ? existing.map((x) => (x.id === sub.id ? sub : x))
+        : [...existing, sub];
+      return {
+        undoStack: pushUndoDoc(s.undoStack, s.doc),
+        redoStack: [],
+        doc: { ...s.doc, subcircuits: nextSubs, updatedAt: Date.now() }
+      };
+    }),
+
+  removeSubcircuitDef: (id) =>
+    set((s) => ({
+      undoStack: pushUndoDoc(s.undoStack, s.doc),
+      redoStack: [],
+      doc: {
+        ...s.doc,
+        subcircuits: (s.doc.subcircuits ?? []).filter((x) => x.id !== id),
         updatedAt: Date.now()
       }
     })),

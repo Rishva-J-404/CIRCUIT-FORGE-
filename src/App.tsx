@@ -6,7 +6,7 @@ import { OscilloscopePanel } from '@/components/OscilloscopePanel';
 import { SettingsModal } from '@/components/SettingsModal';
 import { SubHeaderRail } from '@/components/SubHeaderRail';
 import { TopBar } from '@/components/TopBar';
-import { WorkbenchPlaceholderModal } from '@/components/WorkbenchPlaceholderModal';
+import { WorkbenchModal } from '@/components/WorkbenchModal';
 import { useCircuitStore } from '@/store/circuitStore';
 
 export function App() {
@@ -32,7 +32,7 @@ export function App() {
         </div>
       </main>
       <SettingsModal />
-      <WorkbenchPlaceholderModal />
+      <WorkbenchModal />
     </div>
   );
 }

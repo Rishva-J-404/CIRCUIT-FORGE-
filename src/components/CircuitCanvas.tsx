@@ -339,6 +339,18 @@ export function CircuitCanvas() {
       return;
     }
 
+    // Place Text Label directly on click in Text mode
+    if (store.toolMode === 'text') {
+      const compHitText = hitTestComponent(rawWorld, store.doc.components, COMPONENT_DEF_MAP);
+      if (compHitText) {
+        store.selectOnlyComponent(compHitText.id);
+      } else {
+        const placed = store.placeComponent('text_note', snapped);
+        if (placed) store.selectOnlyComponent(placed.id);
+      }
+      return;
+    }
+
     // Start wiring if in Wire mode OR clicking a terminal pin in Edit mode
     if (store.toolMode === 'wire' || (store.toolMode === 'edit' && pinHit)) {
       store.setWireStart(pinHit ?? snapped);

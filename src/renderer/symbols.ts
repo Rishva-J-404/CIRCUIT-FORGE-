@@ -954,6 +954,69 @@ export function drawComponentSymbol(
       break;
     }
 
+    case 'text_note': {
+      const txt = String(params.text ?? 'Note');
+      const sz = Math.max(9, Math.min(32, Number(params.fontSize ?? 13)));
+      ctx.fillStyle = opts.selected ? '#FFFF00' : '#E2E8F0';
+      ctx.font = `600 ${sz}px Montserrat, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, 0, 0);
+      if (opts.selected) {
+        ctx.strokeStyle = '#FFFF00';
+        ctx.setLineDash([3, 3]);
+        ctx.strokeRect(-40, -12, 80, 24);
+      }
+      break;
+    }
+
+    case 'subcircuit': {
+      let drawnCustom = false;
+      try {
+        const shapes = JSON.parse(String(params.appearanceJson ?? '[]'));
+        if (Array.isArray(shapes) && shapes.length > 0) {
+          drawnCustom = true;
+          for (const sh of shapes) {
+            ctx.strokeStyle = opts.selected ? '#FFFF00' : sh.stroke ?? stroke;
+            if (sh.kind === 'rect') {
+              if (sh.fill) {
+                ctx.fillStyle = sh.fill;
+                ctx.fillRect(sh.x, sh.y, sh.w, sh.h);
+              }
+              ctx.strokeRect(sh.x, sh.y, sh.w, sh.h);
+            } else if (sh.kind === 'line') {
+              ctx.beginPath();
+              ctx.moveTo(sh.x1, sh.y1);
+              ctx.lineTo(sh.x2, sh.y2);
+              ctx.stroke();
+            } else if (sh.kind === 'circle') {
+              ctx.beginPath();
+              ctx.arc(sh.cx, sh.cy, sh.r, 0, Math.PI * 2);
+              ctx.stroke();
+            } else if (sh.kind === 'text') {
+              ctx.fillStyle = opts.selected ? '#FFFF00' : sh.color ?? stroke;
+              ctx.font = `bold ${sh.size ?? 11}px JetBrains Mono, monospace`;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(String(sh.text ?? 'SUB'), sh.x, sh.y);
+            }
+          }
+        }
+      } catch {
+        drawnCustom = false;
+      }
+      if (!drawnCustom) {
+        const hw = Math.max(24, def.width / 2 - 4);
+        const hh = Math.max(20, def.height / 2 - 4);
+        ctx.strokeRect(-hw, -hh, hw * 2, hh * 2);
+        ctx.font = 'bold 10px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(params.subcircuitId ?? 'SUB').slice(0, 8), 0, 0);
+      }
+      break;
+    }
+
     case 'ttl_ic': {
       const hw = Math.max(24, def.width / 2 - 4);
       const hh = Math.max(16, def.height / 2 - 4);

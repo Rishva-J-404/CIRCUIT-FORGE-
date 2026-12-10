@@ -169,6 +169,7 @@ export type SymbolKind =
   | 'rgb_video'
   | 'blif_circuit'
   | 'ttl_ic'
+  | 'text_note'
   | 'subcircuit';
 
 export interface ComponentDef {
@@ -214,6 +215,22 @@ export interface ProbeChannel {
   label: string;
 }
 
+export type AppearanceShape =
+  | { kind: 'rect'; x: number; y: number; w: number; h: number; fill?: string; stroke?: string }
+  | { kind: 'line'; x1: number; y1: number; x2: number; y2: number; stroke?: string }
+  | { kind: 'circle'; cx: number; cy: number; r: number; stroke?: string; fill?: string }
+  | { kind: 'text'; x: number; y: number; text: string; size?: number; color?: string };
+
+export interface SubcircuitDef {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  components: ComponentInstance[];
+  wires: WireSegment[];
+  appearance: AppearanceShape[];
+}
+
 export interface CircuitDocument {
   id: string;
   name: string;
@@ -223,6 +240,7 @@ export interface CircuitDocument {
   components: ComponentInstance[];
   wires: WireSegment[];
   probes: ProbeChannel[];
+  subcircuits?: SubcircuitDef[];
 }
 
 export interface Point {

@@ -90,6 +90,7 @@ export function evaluateCoreLogicComponent(inst: ComponentInstance, ctx: EvalCon
     }
 
     case 'noconnect':
+    case 'text_note':
     case 'tunnel':
     case 'splitter':
     case 'pull_resistor':

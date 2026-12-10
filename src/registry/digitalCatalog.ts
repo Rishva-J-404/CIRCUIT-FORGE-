@@ -2194,5 +2194,49 @@ export const DIGITAL_COMPONENT_DEFS: ComponentDef[] = [
     keywords: ['blif', 'hdl', 'netlist', 'verilog'],
     params: [{ key: 'content', label: 'BLIF Source', kind: 'text', defaultValue: DEFAULT_BLIF }],
     pins: (p) => getBlifPins(String(p.content ?? DEFAULT_BLIF))
+  },
+  {
+    id: 'text_note',
+    name: 'Text Label',
+    shortName: 'TXT',
+    category: 'Wiring & Buses',
+    domain: 'digital',
+    symbol: 'text_note',
+    width: 80,
+    height: 24,
+    keywords: ['text', 'note', 'comment', 'annotation', 'label'],
+    params: [
+      { key: 'text', label: 'Text', kind: 'text', defaultValue: 'Note' },
+      { key: 'fontSize', label: 'Font px', kind: 'number', min: 9, max: 32, defaultValue: 13 }
+    ],
+    pins: []
+  },
+  {
+    id: 'subcircuit',
+    name: 'Subcircuit Block',
+    shortName: 'SUB',
+    category: 'Wiring & Buses',
+    domain: 'digital',
+    symbol: 'subcircuit',
+    width: 80,
+    height: 60,
+    keywords: ['subcircuit', 'module', 'block', 'hierarchy'],
+    params: [
+      { key: 'subcircuitId', label: 'Subcircuit ID', kind: 'text', defaultValue: '' },
+      { key: 'pinsJson', label: 'Pins JSON', kind: 'text', defaultValue: '[]' },
+      { key: 'appearanceJson', label: 'Appearance', kind: 'text', defaultValue: '[]' }
+    ],
+    pins: (p) => {
+      try {
+        const parsed = JSON.parse(String(p.pinsJson ?? '[]'));
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      } catch {
+        // Fallback default pins
+      }
+      return [
+        { id: 'in0', name: 'IN', x: -40, y: 0, role: 'input', bitWidth: 1 },
+        { id: 'out0', name: 'OUT', x: 40, y: 0, role: 'output', bitWidth: 1 }
+      ];
+    }
   }
 ];

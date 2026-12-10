@@ -162,7 +162,7 @@ const POLYMORPHIC_WIDTH_DEFS = new Set(['pull_resistor', 'probe', 'tunnel', 'noc
 export class DigitalSolver {
   private readonly resolvePins: DigitalPinResolver;
   private readonly maxIterations: number;
-  private readonly evaluateSubcircuit?: (inst: ComponentInstance, ctx: EvalContext) => boolean;
+  private evaluateSubcircuit?: (inst: ComponentInstance, ctx: EvalContext) => boolean;
 
   private doc: CircuitDocument | null = null;
   private compMap = new Map<string, ComponentInstance>();
@@ -224,6 +224,10 @@ export class DigitalSolver {
         this.dirtyComps.add(c.id);
       }
     }
+  }
+
+  setSubcircuitEvaluator(fn: (inst: ComponentInstance, ctx: EvalContext) => boolean): void {
+    this.evaluateSubcircuit = fn;
   }
 
   private pinKey(compId: string, pinId: string): string {

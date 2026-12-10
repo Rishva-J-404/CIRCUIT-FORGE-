@@ -4,6 +4,7 @@ import { AnalogSnapshot, AnalogSolver } from '@/engine/analog/AnalogSolver';
 import { MixedBridge } from '@/engine/bridge/MixedBridge';
 import { DigitalSolver, DigitalWireState } from '@/engine/digital/DigitalSolver';
 import { isFullyDefined } from '@/engine/digital/LogicValue';
+import { createSubcircuitEvaluator } from '@/tools/subcircuits';
 import { CompiledNetlist, compileNetlist } from '@/engine/netlist/compileNetlist';
 import { computeWireSegmentCurrents } from '@/engine/netlist/wireCurrents';
 
@@ -84,6 +85,9 @@ export class SimEngine {
 
     if (nextSig !== this.topologySig || !this.analogSolver || !this.netlist) {
       this.topologySig = nextSig;
+      this.digitalSolver.setSubcircuitEvaluator(
+        createSubcircuitEvaluator(this.doc.subcircuits, resolveInstancePins)
+      );
       this.netlist = compileNetlist(this.doc, COMPONENT_DEF_MAP);
       this.analogSolver = new AnalogSolver(this.netlist, this.doc.components);
       this.bridge = new MixedBridge(this.doc, this.netlist, COMPONENT_DEF_MAP, resolveInstancePins);
@@ -124,6 +128,9 @@ export class SimEngine {
 
   public rewind(): SimFrameSnapshot {
     if (!this.doc) return this.emptyFrame();
+    this.digitalSolver.setSubcircuitEvaluator(
+      createSubcircuitEvaluator(this.doc.subcircuits, resolveInstancePins)
+    );
     this.netlist = compileNetlist(this.doc, COMPONENT_DEF_MAP);
     this.analogSolver = new AnalogSolver(this.netlist, this.doc.components);
     this.bridge = new MixedBridge(this.doc, this.netlist, COMPONENT_DEF_MAP, resolveInstancePins);
@@ -217,7 +224,10 @@ export class SimEngine {
       .map((w) => `${w.x1},${w.y1}-${w.x2},${w.y2}`)
       .sort()
       .join('|');
-    return `${comps}##${wires}`;
+    const subs = (doc.subcircuits ?? [])
+      .map((s) => `${s.id}:${s.components.length}:${s.wires.length}`)
+      .join(',');
+    return `${comps}##${wires}##${subs}`;
   }
 
   private sampleProbeValue(probe: ProbeChannel, snap: AnalogSnapshot): number {
