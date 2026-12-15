@@ -400,11 +400,13 @@ export class DigitalSolver {
     }
 
     // Register compiled pins and deduce width per geomNetId
+    const digitalNets = new Set<number>();
     for (const inst of this.digitalComps) {
       const list = compWorldPins.get(inst.id) ?? [];
       for (const item of list) {
         const pk = pointKey(item.world);
         const netId = findPt(ensurePt(pk));
+        digitalNets.add(netId);
         const connected = incidentPoints.has(pk) || (pinCountAtPoint.get(pk) ?? 0) > 1;
         const cp: CompiledPin = {
           compId: inst.id,
@@ -429,9 +431,10 @@ export class DigitalSolver {
       }
     }
 
-    // Map original document wire IDs (plus normalized segments) to geomNetId
+    // Map original document wire IDs ONLY on nets attached to at least one digital component
     for (const w of doc.wires) {
       const netId = findPt(ensurePt(pointKey({ x: w.x1, y: w.y1 })));
+      if (!digitalNets.has(netId)) continue;
       if (!this.geomNetWireIds.has(netId)) this.geomNetWireIds.set(netId, []);
       this.geomNetWireIds.get(netId)!.push(w.id);
       if (!this.geomNetWidth.has(netId)) this.geomNetWidth.set(netId, 1);
