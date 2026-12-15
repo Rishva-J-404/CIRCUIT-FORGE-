@@ -54,6 +54,8 @@ export class SimEngine {
   private digitalClockAccumSec = 0;
 
   private topologySig = '';
+  private cachedNetlistPinObj: Record<string, number> = {};
+  private cachedNetlistWireObj: Record<string, number> = {};
   private scopeWindowSec = 0.05; // 50 ms default window
   private history: Array<{ t: number; values: Map<string, number> }> = [];
   private maxHistoryPoints = 900;
@@ -89,6 +91,7 @@ export class SimEngine {
         createSubcircuitEvaluator(this.doc.subcircuits, resolveInstancePins)
       );
       this.netlist = compileNetlist(this.doc, COMPONENT_DEF_MAP);
+      this.refreshCachedNetlistMaps();
       this.analogSolver = new AnalogSolver(this.netlist, this.doc.components);
       this.bridge = new MixedBridge(this.doc, this.netlist, COMPONENT_DEF_MAP, resolveInstancePins);
       this.digitalClockAccumSec = 0;
@@ -99,6 +102,7 @@ export class SimEngine {
     } else {
       const compMap = new Map(this.doc.components.map((c) => [c.id, c]));
       this.netlist = compileNetlist(this.doc, COMPONENT_DEF_MAP);
+      this.refreshCachedNetlistMaps();
       this.analogSolver = new AnalogSolver(this.netlist, this.doc.components);
       this.analogSolver.notifyDiscontinuity();
       this.bridge?.rebuild(this.doc, this.netlist, COMPONENT_DEF_MAP, resolveInstancePins);
@@ -132,6 +136,7 @@ export class SimEngine {
       createSubcircuitEvaluator(this.doc.subcircuits, resolveInstancePins)
     );
     this.netlist = compileNetlist(this.doc, COMPONENT_DEF_MAP);
+    this.refreshCachedNetlistMaps();
     this.analogSolver = new AnalogSolver(this.netlist, this.doc.components);
     this.bridge = new MixedBridge(this.doc, this.netlist, COMPONENT_DEF_MAP, resolveInstancePins);
     this.digitalClockAccumSec = 0;
@@ -168,6 +173,9 @@ export class SimEngine {
       ? 0.5 / Math.max(0.1, Math.min(4096, Number(clkComp.params.frequency ?? 2)))
       : 0;
 
+    const hasAnalog = this.analogSolver.hasActiveMatrix();
+    const isMixed = this.bridge?.isMixedSignal() ?? false;
+
     for (let i = 0; i < subSlices; i++) {
       let digitalChanged = false;
       this.digitalSolver.setSimTime((this.lastAnalogSnap?.time ?? 0) + sliceDt);
@@ -182,15 +190,26 @@ export class SimEngine {
       }
       if (!digitalChanged) this.digitalSolver.propagate();
 
-      if (this.bridge?.isMixedSignal()) {
+      if (isMixed && this.bridge) {
         this.analogSolver.setDacStamps(this.bridge.buildDacStamps(this.digitalSolver, this.doc.thresholds));
         if (digitalChanged) this.analogSolver.notifyDiscontinuity();
       }
 
-      this.lastAnalogSnap = this.analogSolver.stepAdaptive(sliceDt, sliceDt);
+      if (hasAnalog || isMixed) {
+        this.lastAnalogSnap = this.analogSolver.stepAdaptive(sliceDt, sliceDt);
+      } else {
+        const curSnap = this.lastAnalogSnap;
+        const nextTime = (curSnap?.time ?? 0) + sliceDt;
+        if (curSnap) {
+          curSnap.time = nextTime;
+          curSnap.dt = sliceDt;
+        } else {
+          this.lastAnalogSnap = this.analogSolver.stepAdaptive(sliceDt, sliceDt);
+        }
+      }
 
       // Synchronize analog node thresholds back across ADC bridges immediately at breakpoint
-      if (this.bridge?.isMixedSignal()) {
+      if (isMixed && this.bridge && this.lastAnalogSnap) {
         if (this.bridge.syncAnalogToDigital(this.lastAnalogSnap.nodeVoltages, this.digitalSolver)) {
           this.digitalSolver.propagate();
           this.analogSolver.setDacStamps(this.bridge.buildDacStamps(this.digitalSolver, this.doc.thresholds));
@@ -198,7 +217,9 @@ export class SimEngine {
         }
       }
 
-      this.recordScopePoint(this.lastAnalogSnap);
+      if (this.doc.probes.length > 0 && this.lastAnalogSnap) {
+        this.recordScopePoint(this.lastAnalogSnap);
+      }
     }
 
     return this.buildFrame();
@@ -279,32 +300,44 @@ export class SimEngine {
     }
   }
 
+  private refreshCachedNetlistMaps(): void {
+    const wireNodeMap: Record<string, number> = {};
+    const pinNodeMap: Record<string, number> = {};
+    if (this.netlist) {
+      for (const [k, v] of this.netlist.wireNodeMap) wireNodeMap[k] = v;
+      for (const [k, v] of this.netlist.pinNodeMap) pinNodeMap[k] = v;
+    }
+    this.cachedNetlistWireObj = wireNodeMap;
+    this.cachedNetlistPinObj = pinNodeMap;
+  }
+
   private buildFrame(): SimFrameSnapshot {
     if (!this.doc || !this.netlist || !this.lastAnalogSnap) {
       return this.emptyFrame();
     }
 
     const snap = this.lastAnalogSnap;
-    const dacCurrents = this.bridge?.isMixedSignal()
-      ? this.bridge.getDacPinCurrents(this.digitalSolver, snap.nodeVoltages, this.doc.thresholds)
-      : undefined;
-    const wireCurrentsMap = computeWireSegmentCurrents(
-      this.doc.wires,
-      this.doc.components,
-      snap.branchCurrents,
-      snap.nodeVoltages,
-      this.netlist.pinNodeMap,
-      dacCurrents
-    );
-
-    const wireNodeMap: Record<string, number> = {};
-    for (const [k, v] of this.netlist.wireNodeMap) wireNodeMap[k] = v;
-
-    const pinNodeMap: Record<string, number> = {};
-    for (const [k, v] of this.netlist.pinNodeMap) pinNodeMap[k] = v;
-
+    const isMixed = this.bridge?.isMixedSignal() ?? false;
+    const hasAnalog = this.analogSolver?.hasActiveMatrix() ?? false;
     const wireCurrents: Record<string, number> = {};
-    for (const [k, v] of wireCurrentsMap) wireCurrents[k] = v;
+    if (hasAnalog || isMixed) {
+      const dacCurrents =
+        isMixed && this.bridge
+          ? this.bridge.getDacPinCurrents(this.digitalSolver, snap.nodeVoltages, this.doc.thresholds)
+          : undefined;
+      const wireCurrentsMap = computeWireSegmentCurrents(
+        this.doc.wires,
+        this.doc.components,
+        snap.branchCurrents,
+        snap.nodeVoltages,
+        this.netlist.pinNodeMap,
+        dacCurrents
+      );
+      for (const [k, v] of wireCurrentsMap) wireCurrents[k] = v;
+    }
+
+    const wireNodeMap = this.cachedNetlistWireObj;
+    const pinNodeMap = this.cachedNetlistPinObj;
 
     const branchCurrents: Record<string, number> = {};
     for (const [k, v] of snap.branchCurrents) branchCurrents[k] = v;

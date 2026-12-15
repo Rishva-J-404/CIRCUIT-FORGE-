@@ -54,8 +54,8 @@
   padding: 3px 6px;
   font-size: 13px;
   font-weight: 600;
-  width: 170px;
-  min-width: 80px;
+  width: 145px;
+  min-width: 72px;
   color: var(--cf-text-primary);
 }
 
@@ -79,14 +79,14 @@
 .cf-pill-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   background: transparent;
   border: none;
   border-radius: 3px;
   color: var(--cf-text-secondary);
   font-size: 11px;
   font-weight: 600;
-  padding: 4px 7px;
+  padding: 4px 6px;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -112,7 +112,7 @@
   color: var(--cf-text-primary);
   font-size: 12px;
   font-weight: 600;
-  padding: 4px 9px;
+  padding: 4px 8px;
   height: 28px;
   cursor: pointer;
   white-space: nowrap;
@@ -631,6 +631,16 @@
   flex-direction: column;
   gap: 12px;
   font-size: 13px;
+  max-height: 78vh;
+  overflow-y: auto;
+}
+
+.cf-shell button:focus-visible,
+.cf-shell input:focus-visible,
+.cf-shell select:focus-visible,
+.cf-shell textarea:focus-visible {
+  outline: 2px solid #40ea40;
+  outline-offset: 1px;
 }
 
 /* Responsive Tablet & Mobile Adaptations (solves EveryCircuit overflow) */
@@ -639,6 +649,15 @@
 }
 
 @media (max-width: 900px) {
+  .cf-topbar {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .cf-topbar::-webkit-scrollbar {
+    display: none;
+  }
+
   .cf-hide-sm {
     display: none;
   }

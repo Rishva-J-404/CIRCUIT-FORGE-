@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { useCircuitStore } from '@/store/circuitStore';
+import { useEscapeDismiss } from './useModalDismiss';
 import { AnalyzeTool } from './tools/AnalyzeTool';
 import { ChronogramTool } from './tools/ChronogramTool';
 import { HexEditorTool } from './tools/HexEditorTool';
@@ -17,12 +18,21 @@ const TOOL_TITLES = {
 export function WorkbenchModal() {
   const modal = useCircuitStore((s) => s.activeWorkbenchModal);
   const setModal = useCircuitStore((s) => s.setWorkbenchModal);
+  useEscapeDismiss(modal !== 'none', () => setModal('none'));
 
   if (modal === 'none') return null;
   const title = TOOL_TITLES[modal];
 
   return (
-    <div className="cf-modal-backdrop" role="dialog" aria-modal="true" aria-label={title}>
+    <div
+      className="cf-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setModal('none');
+      }}
+    >
       <div className="cf-modal" style={{ maxWidth: 740, width: '92vw' }}>
         <div className="cf-modal-header">
           <span>{title}</span>

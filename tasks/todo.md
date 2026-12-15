@@ -17,4 +17,4 @@
 - [x] **M4**: Mixed-signal Schmitt ADC + Thevenin DAC bridges, breakpoint sync, unified scope, mixed-signal demo circuits (`RC -> Schmitt -> Counter -> 7-Seg`, etc.)
 - [x] **M5**: Logisim tools (`Poke`/`Edit`/`Select`/`Wire`/`Text`, Subcircuits + Appearance Editor, Chronogram, Combinational Analysis, Test Vectors, Hex Editor)
 - [x] **M6**: IndexedDB local workspaces, JSON import/export, Dark/Light PNG & SVG export, README with licensing/attribution
-- [ ] **M7**: 60fps @ 500-component optimization, accessibility audit, full verification suite (analytic RC/diode, gate truth tables, flip-flop timing, tri-state -> X, 10 Logisim reference circuits, 3-breakpoint visual audit + recording)
+- [x] **M7**: 60fps @ 500-component optimization, accessibility audit, full verification suite (analytic RC/diode, gate truth tables, flip-flop timing, tri-state -> X, 10 Logisim reference circuits, 3-breakpoint visual audit + recording)

@@ -197,6 +197,12 @@ export class DigitalSolver {
   private compStates = new Map<string, Map<string, unknown>>();
   private displays = new Map<string, Record<string, unknown>>();
   private dirtyComps = new Set<string>();
+  private continuousComps: string[] = [];
+  private stateVersion = 1;
+  private cachedWireStatesVersion = -1;
+  private cachedWireStates: Record<string, DigitalWireState> = {};
+  private cachedDisplaysVersion = -1;
+  private cachedDisplays: Record<string, Record<string, unknown>> = {};
 
   constructor(opts: DigitalSolverOptions) {
     this.resolvePins = opts.resolvePins;
@@ -218,11 +224,9 @@ export class DigitalSolver {
 
   setSimTime(sec: number): void {
     this.simTimeSec = sec;
-    // Mark continuous-time digital sources dirty (por, ne555, 74123)
-    for (const c of this.digitalComps) {
-      if (c.defId === 'por' || c.defId === 'ne555' || c.defId === 'ttl_74123' || c.defId === '74123') {
-        this.dirtyComps.add(c.id);
-      }
+    // Mark continuous-time digital sources dirty (por, ne555, 74123) in O(continuousComps)
+    for (const cid of this.continuousComps) {
+      this.dirtyComps.add(cid);
     }
   }
 
@@ -270,6 +274,7 @@ export class DigitalSolver {
     this.displays.clear();
     if (clearPersistentState) this.compStates.clear();
     this.dirtyComps.clear();
+    this.stateVersion++;
     if (this.doc) {
       this.compileTopology(this.doc);
       for (const c of this.digitalComps) this.dirtyComps.add(c.id);
@@ -279,6 +284,7 @@ export class DigitalSolver {
   private compileTopology(doc: CircuitDocument): void {
     this.compMap.clear();
     this.digitalComps = [];
+    this.continuousComps = [];
     this.geomNetWidth.clear();
     this.geomWidthMismatch.clear();
     this.geomNetWireIds.clear();
@@ -311,6 +317,9 @@ export class DigitalSolver {
       if (hasDigitalPin || inst.defId === 'pull_resistor' || inst.defId === 'tunnel' || inst.defId === 'splitter') {
         this.digitalComps.push(inst);
         compWorldPins.set(inst.id, list);
+        if (inst.defId === 'por' || inst.defId === 'ne555' || inst.defId === 'ttl_74123' || inst.defId === '74123') {
+          this.continuousComps.push(inst.id);
+        }
       }
     }
 
@@ -554,6 +563,11 @@ export class DigitalSolver {
     const netW = this.threadWidth.get(cp.geomNetId) ?? cp.bitWidth;
     if (base === undefined) return unknownValue(cp.bitWidth);
 
+    if (cp.bitWidth === 1) {
+      if (netW < 1) return BIT_E;
+      return this.threadValues.get(this.findThread(base)) ?? BIT_Z;
+    }
+
     let out = knownValue(cp.bitWidth, 0n);
     for (let b = 0; b < cp.bitWidth; b++) {
       if (b >= netW) {
@@ -595,6 +609,7 @@ export class DigitalSolver {
         list.push({ compId, pinId, bitIdx: b });
       }
       if (this.recomputeThread(root)) {
+        this.stateVersion++;
         const listeners = this.threadListeners.get(root);
         if (listeners) listeners.forEach((cid) => this.dirtyComps.add(cid));
       }
@@ -639,6 +654,7 @@ export class DigitalSolver {
       },
       setDisplay: (data) => {
         this.displays.set(inst.id, data);
+        this.stateVersion++;
       },
       halfClockCycle: this.halfClockCycle,
       simTimeSec: this.simTimeSec
@@ -704,6 +720,7 @@ export class DigitalSolver {
         const listeners = this.threadListeners.get(root);
         if (listeners) listeners.forEach((cid) => this.dirtyComps.add(cid));
       }
+      if (changedThreads.size > 0) this.stateVersion++;
 
       // If no listeners but there are displays/outputs (e.g. LED/7seg/pin_out), evaluate listeners once
     }
@@ -731,48 +748,69 @@ export class DigitalSolver {
       existing.params = { ...inst.params };
       existing.label = inst.label;
       this.dirtyComps.add(inst.id);
+      this.stateVersion++;
     }
   }
 
   getWireStates(): Record<string, DigitalWireState> {
+    if (this.cachedWireStatesVersion === this.stateVersion) {
+      return this.cachedWireStates;
+    }
     const result: Record<string, DigitalWireState> = {};
     for (const [netId, wireIds] of this.geomNetWireIds) {
       const w = this.threadWidth.get(netId) ?? 1;
       const base = this.threadOffset.get(netId);
-      let val = unknownValue(w);
-      if (this.geomWidthMismatch.has(netId)) {
-        val = errorValue(w);
-      } else if (base !== undefined) {
-        val = knownValue(w, 0n);
-        for (let b = 0; b < w; b++) {
-          const root = this.findThread(base + b);
-          val = setBit(val, b, this.threadValues.get(root) ?? BIT_Z);
-        }
-      }
-
       let state: DigitalWireState['state'] = 'BUS';
-      if (val.error !== 0n) state = 'E';
-      else if (w === 1) {
-        if (val === BIT_ONE) state = '1';
-        else if (val === BIT_ZERO) state = '0';
-        else if (val === BIT_Z) state = 'Z';
+      let label: string;
+
+      if (w === 1 && !this.geomWidthMismatch.has(netId)) {
+        const bit = base !== undefined ? this.threadValues.get(this.findThread(base)) ?? BIT_Z : BIT_Z;
+        if (bit === BIT_ONE) state = '1';
+        else if (bit === BIT_ZERO) state = '0';
+        else if (bit === BIT_Z) state = 'Z';
         else state = 'E';
-      } else if (val.unknown === (1n << BigInt(w)) - 1n) {
-        state = 'Z';
+        label = state;
+      } else {
+        let val = unknownValue(w);
+        if (this.geomWidthMismatch.has(netId)) {
+          val = errorValue(w);
+        } else if (base !== undefined) {
+          val = knownValue(w, 0n);
+          for (let b = 0; b < w; b++) {
+            const root = this.findThread(base + b);
+            val = setBit(val, b, this.threadValues.get(root) ?? BIT_Z);
+          }
+        }
+        if (val.error !== 0n) state = 'E';
+        else if (w === 1) {
+          if (val === BIT_ONE) state = '1';
+          else if (val === BIT_ZERO) state = '0';
+          else if (val === BIT_Z) state = 'Z';
+          else state = 'E';
+        } else if (val.unknown === (1n << BigInt(w)) - 1n) {
+          state = 'Z';
+        }
+        label = w > 1 ? formatLogicValue(val, '16') : state;
       }
 
-      const label = w > 1 ? formatLogicValue(val, '16') : state;
       const entry: DigitalWireState = { width: w, state, label };
       for (const wid of wireIds) result[wid] = entry;
     }
+    this.cachedWireStates = result;
+    this.cachedWireStatesVersion = this.stateVersion;
     return result;
   }
 
   getDisplayStates(): Record<string, Record<string, unknown>> {
+    if (this.cachedDisplaysVersion === this.stateVersion) {
+      return this.cachedDisplays;
+    }
     const out: Record<string, Record<string, unknown>> = {};
     this.displays.forEach((v, k) => {
       out[k] = v;
     });
+    this.cachedDisplays = out;
+    this.cachedDisplaysVersion = this.stateVersion;
     return out;
   }
 

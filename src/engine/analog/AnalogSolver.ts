@@ -72,6 +72,7 @@ export class AnalogSolver {
   private simTime = 0;
   private stepIndex = 0;
   private hasNonlinear = false;
+  private hasAnalogElement = false;
   private forceBESteps = 2;
   private iterationLimited = false;
 
@@ -92,6 +93,10 @@ export class AnalogSolver {
 
   public getStepIndex(): number {
     return this.stepIndex;
+  }
+
+  public hasActiveMatrix(): boolean {
+    return this.hasAnalogElement && this.matrixSize > 0;
   }
 
   public getTime(): number {
@@ -120,6 +125,7 @@ export class AnalogSolver {
     const numVoltageUnknowns = Math.max(0, this.netlist.numNodes - 1);
     let nextRow = numVoltageUnknowns;
     this.hasNonlinear = false;
+    this.hasAnalogElement = false;
 
     for (const c of this.components) {
       switch (c.defId) {
@@ -129,6 +135,21 @@ export class AnalogSolver {
         case 'transformer':
         case 'vcvs':
           this.branchRowMap.set(c.id, nextRow++);
+          this.hasAnalogElement = true;
+          break;
+        case 'resistor':
+        case 'potentiometer':
+        case 'capacitor':
+        case 'polarized_capacitor':
+        case 'current_source':
+        case 'switch_spst':
+        case 'switch_spdt':
+        case 'button_no':
+        case 'relay':
+        case 'lamp':
+        case 'voltmeter':
+        case 'amperemeter':
+          this.hasAnalogElement = true;
           break;
         default:
           break;
@@ -144,10 +165,11 @@ export class AnalogSolver {
         c.defId === 'opamp'
       ) {
         this.hasNonlinear = true;
+        this.hasAnalogElement = true;
       }
     }
 
-    this.matrixSize = nextRow;
+    this.matrixSize = this.hasAnalogElement ? nextRow : 0;
     this.aBuf = new Float64Array(this.matrixSize * this.matrixSize);
     this.bBuf = new Float64Array(this.matrixSize);
     this.xCur = new Float64Array(this.matrixSize);

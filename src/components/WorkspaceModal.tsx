@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { FolderOpen, Save, Trash2, Upload, X } from 'lucide-react';
 import { downloadTextFile } from '@/core/download';
 import { useCircuitStore } from '@/store/circuitStore';
+import { useEscapeDismiss } from './useModalDismiss';
 import {
   exportSchematicPngBlob,
   exportSchematicSvg,
@@ -25,6 +26,7 @@ export function WorkspaceModal({ open, onClose }: { open: boolean; onClose: () =
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [status, setStatus] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  useEscapeDismiss(open, onClose);
 
   const refresh = async () => {
     const items = await listWorkspaceCircuits();
@@ -80,7 +82,15 @@ export function WorkspaceModal({ open, onClose }: { open: boolean; onClose: () =
   };
 
   return (
-    <div className="cf-modal-backdrop" role="dialog" aria-modal="true" aria-label="Workspace Save & Export">
+    <div
+      className="cf-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Workspace Save & Export"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
       <div className="cf-modal" style={{ maxWidth: 640, width: '92vw' }}>
         <div className="cf-modal-header">
           <span>Workspace & Exports</span>

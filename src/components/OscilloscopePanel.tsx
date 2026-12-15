@@ -151,8 +151,8 @@ function drawScopeTraces(
   ctx.fillStyle = '#000000';
   ctx.fillRect(0, 0, width, height);
 
-  const padL = 44;
-  const padR = 48;
+  const padL = 48;
+  const padR = 58;
   const padT = 10;
   const padB = 18;
   const plotW = Math.max(40, width - padL - padR);
@@ -202,7 +202,7 @@ function drawScopeTraces(
     for (let i = 0; i <= 4; i++) {
       const val = vRange.max - (i / 4) * (vRange.max - vRange.min);
       const y = padT + (i / 4) * plotH;
-      ctx.fillText(formatSI(val, 'V', 2), padL - 6, y);
+      ctx.fillText(formatSI(val, 'V', 3), padL - 6, y);
     }
   }
 
@@ -212,7 +212,7 @@ function drawScopeTraces(
     for (let i = 0; i <= 4; i++) {
       const val = iRange.max - (i / 4) * (iRange.max - iRange.min);
       const y = padT + (i / 4) * plotH;
-      ctx.fillText(formatSI(val, 'A', 2), padL + plotW + 6, y);
+      ctx.fillText(formatSI(val, 'A', 3), padL + plotW + 6, y);
     }
   }
 

@@ -2,10 +2,12 @@ import { X } from 'lucide-react';
 import { BridgeThresholds, LogicFamilyId } from '@/core/types';
 import { DEMO_TEMPLATES } from '@/registry/demoCircuits';
 import { useCircuitStore } from '@/store/circuitStore';
+import { useEscapeDismiss } from './useModalDismiss';
 
 export function SettingsModal() {
   const open = useCircuitStore((s) => s.settingsOpen);
   const setOpen = useCircuitStore((s) => s.setSettingsOpen);
+  useEscapeDismiss(open, () => setOpen(false));
   const conventionalCurrent = useCircuitStore((s) => s.conventionalCurrent);
   const setConventionalCurrent = useCircuitStore((s) => s.setConventionalCurrent);
   const iecSymbols = useCircuitStore((s) => s.iecSymbols);
@@ -19,7 +21,15 @@ export function SettingsModal() {
   if (!open) return null;
 
   return (
-    <div className="cf-modal-backdrop" role="dialog" aria-modal="true" aria-label="Settings">
+    <div
+      className="cf-modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Settings"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) setOpen(false);
+      }}
+    >
       <div className="cf-modal">
         <div className="cf-modal-header">
           <span>Simulator Settings</span>

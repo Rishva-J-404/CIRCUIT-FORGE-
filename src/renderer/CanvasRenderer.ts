@@ -3,7 +3,9 @@ import {
   ComponentDef,
   GRID_SIZE,
   MAJOR_GRID_STEP,
-  Point
+  Point,
+  ProbeChannel,
+  WireSegment
 } from '@/core/types';
 import { formatSI } from '@/core/units';
 import { SimFrameSnapshot } from '@/engine/worker/SimEngine';
@@ -37,6 +39,47 @@ function voltageToColor(v: number): string {
   if (v > 0.15) return '#40EA40';
   if (v < -0.15) return '#8080FF';
   return '#595959';
+}
+
+interface TopologyRenderCache {
+  components: CircuitDocument['components'];
+  wires: CircuitDocument['wires'];
+  junctions: Point[];
+  wireById: Map<string, WireSegment>;
+}
+
+let cachedTopology: TopologyRenderCache | null = null;
+
+function getCachedTopology(
+  doc: CircuitDocument,
+  defs: ReadonlyMap<string, ComponentDef>
+): TopologyRenderCache {
+  if (
+    cachedTopology &&
+    cachedTopology.components === doc.components &&
+    cachedTopology.wires === doc.wires
+  ) {
+    return cachedTopology;
+  }
+  const allPinPoints: Point[] = [];
+  for (const c of doc.components) {
+    const def = defs.get(c.defId);
+    if (!def) continue;
+    for (const p of getComponentWorldPins(c, def)) {
+      allPinPoints.push({ x: p.x, y: p.y });
+    }
+  }
+  const wireById = new Map<string, WireSegment>();
+  for (const w of doc.wires) {
+    wireById.set(w.id, w);
+  }
+  cachedTopology = {
+    components: doc.components,
+    wires: doc.wires,
+    junctions: computeJunctionPoints(doc.wires, allPinPoints),
+    wireById
+  };
+  return cachedTopology;
 }
 
 export function screenToWorld(
@@ -82,8 +125,31 @@ export function renderCircuitCanvas(
 
   drawDotGrid(ctx, viewLeft, viewTop, viewRight, viewBottom, zoom);
 
-  // 2. Wires with voltage / 4-state digital color-coding and animated current dots
+  const topo = getCachedTopology(doc, defs);
+  const probesByComp = new Map<string, ProbeChannel[]>();
+  for (const p of doc.probes) {
+    if (p.targetType === 'component') {
+      const list = probesByComp.get(p.targetId);
+      if (list) list.push(p);
+      else probesByComp.set(p.targetId, [p]);
+    }
+  }
+
+  // 2. Wires with viewport culling, voltage / 4-state digital color-coding and animated current dots
   for (const w of doc.wires) {
+    const minX = w.x1 < w.x2 ? w.x1 : w.x2;
+    const maxX = w.x1 > w.x2 ? w.x1 : w.x2;
+    const minY = w.y1 < w.y2 ? w.y1 : w.y2;
+    const maxY = w.y1 > w.y2 ? w.y1 : w.y2;
+    if (
+      maxX < viewLeft - 24 ||
+      minX > viewRight + 24 ||
+      maxY < viewTop - 24 ||
+      minY > viewBottom + 24
+    ) {
+      continue;
+    }
+
     const selected = overlay.selectedWireIds.has(w.id);
     const dig = overlay.simFrame?.wireLogic?.[w.id];
     const nodeId = overlay.simFrame?.wireNodeMap[w.id];
@@ -111,7 +177,6 @@ export function renderCircuitCanvas(
       }
     }
 
-    ctx.save();
     ctx.strokeStyle = wireColor;
     ctx.lineWidth = selected ? 2.6 : isBus ? 2.8 : 1.7;
     if (isHiZ) ctx.setLineDash([4, 3]);
@@ -119,7 +184,7 @@ export function renderCircuitCanvas(
     ctx.moveTo(w.x1, w.y1);
     ctx.lineTo(w.x2, w.y2);
     ctx.stroke();
-    ctx.restore();
+    if (isHiZ) ctx.setLineDash([]);
 
     if (dig && isBus && !selected) {
       const len = Math.hypot(w.x2 - w.x1, w.y2 - w.y1);
@@ -161,18 +226,12 @@ export function renderCircuitCanvas(
     }
   }
 
-  // 3. Pin points & T-junction dots
-  const allPinPoints: Point[] = [];
-  for (const c of doc.components) {
-    const def = defs.get(c.defId);
-    if (!def) continue;
-    for (const p of getComponentWorldPins(c, def)) {
-      allPinPoints.push({ x: p.x, y: p.y });
-    }
-  }
-  const junctions = computeJunctionPoints(doc.wires, allPinPoints);
+  // 3. Cached T-junction dots (viewport culled)
   ctx.fillStyle = '#40EA40';
-  for (const j of junctions) {
+  for (const j of topo.junctions) {
+    if (j.x < viewLeft - 10 || j.x > viewRight + 10 || j.y < viewTop - 10 || j.y > viewBottom + 10) {
+      continue;
+    }
     ctx.beginPath();
     ctx.arc(j.x, j.y, 2.8, 0, Math.PI * 2);
     ctx.fill();
@@ -241,8 +300,8 @@ export function renderCircuitCanvas(
     }
 
     // Floating probe badge indicators above probed components
-    const compProbes = doc.probes.filter((p) => p.targetType === 'component' && p.targetId === inst.id);
-    if (compProbes.length > 0) {
+    const compProbes = probesByComp.get(inst.id);
+    if (compProbes) {
       compProbes.forEach((p, idx) => {
         ctx.fillStyle = p.color;
         ctx.beginPath();
@@ -322,7 +381,7 @@ export function renderCircuitCanvas(
   // 9. Wire probe badges + active probe drag tether
   for (const p of doc.probes) {
     if (p.targetType !== 'node') continue;
-    const w = doc.wires.find((wire) => wire.id === p.targetId);
+    const w = topo.wireById.get(p.targetId);
     if (!w) continue;
     const mx = (w.x1 + w.x2) / 2;
     const my = (w.y1 + w.y2) / 2;
@@ -382,22 +441,23 @@ function drawDotGrid(
   bottom: number,
   zoom: number
 ): void {
-  const step = zoom >= 0.65 ? GRID_SIZE : MAJOR_GRID_STEP;
-  const startX = Math.floor(left / step) * step;
-  const startY = Math.floor(top / step) * step;
-
-  ctx.fillStyle = '#181A1F';
-  for (let x = startX; x <= right; x += step) {
-    const isMajorX = x % MAJOR_GRID_STEP === 0;
-    for (let y = startY; y <= bottom; y += step) {
-      const isMajor = isMajorX && y % MAJOR_GRID_STEP === 0;
-      if (isMajor) {
-        ctx.fillStyle = '#2A2E37';
-        ctx.fillRect(x - 1.2, y - 1.2, 2.4, 2.4);
-      } else {
-        ctx.fillStyle = '#16181D';
+  if (zoom >= 0.65) {
+    const startX = Math.floor(left / GRID_SIZE) * GRID_SIZE;
+    const startY = Math.floor(top / GRID_SIZE) * GRID_SIZE;
+    ctx.fillStyle = '#16181D';
+    for (let x = startX; x <= right; x += GRID_SIZE) {
+      for (let y = startY; y <= bottom; y += GRID_SIZE) {
         ctx.fillRect(x - 0.6, y - 0.6, 1.2, 1.2);
       }
+    }
+  }
+
+  const majorStartX = Math.floor(left / MAJOR_GRID_STEP) * MAJOR_GRID_STEP;
+  const majorStartY = Math.floor(top / MAJOR_GRID_STEP) * MAJOR_GRID_STEP;
+  ctx.fillStyle = '#2A2E37';
+  for (let x = majorStartX; x <= right; x += MAJOR_GRID_STEP) {
+    for (let y = majorStartY; y <= bottom; y += MAJOR_GRID_STEP) {
+      ctx.fillRect(x - 1.2, y - 1.2, 2.4, 2.4);
     }
   }
 }
