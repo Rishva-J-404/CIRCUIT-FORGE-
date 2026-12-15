@@ -58,7 +58,7 @@ export class SimEngine {
   private cachedNetlistWireObj: Record<string, number> = {};
   private scopeWindowSec = 0.05; // 50 ms default window
   private history: Array<{ t: number; values: Map<string, number> }> = [];
-  private maxHistoryPoints = 900;
+  private maxHistoryPoints = 4000;
 
   public setScopeWindow(sec: number): void {
     this.scopeWindowSec = Math.min(2, Math.max(1e-4, sec));
@@ -163,18 +163,29 @@ export class SimEngine {
       return this.emptyFrame();
     }
 
+    const hasAnalog = this.analogSolver.hasActiveMatrix();
+    const isMixed = this.bridge?.isMixedSignal() ?? false;
+
+    let maxSourceFreq = 0;
+    if (hasAnalog) {
+      for (const c of this.doc.components) {
+        if (c.defId === 'dc_source' && c.params.waveform && c.params.waveform !== 'dc') {
+          const f = Number(c.params.frequency ?? 0);
+          if (Number.isFinite(f) && f > maxSourceFreq) maxSourceFreq = f;
+        }
+      }
+    }
+
     const total = Math.max(1e-7, simDurationSec);
-    const subSlices = Math.max(1, Math.min(24, samplesPerFrame));
+    const freqSlices = maxSourceFreq > 0 ? Math.ceil(total * maxSourceFreq * 24) : 1;
+    const subSlices = Math.max(1, Math.min(96, Math.max(samplesPerFrame, freqSlices)));
     const sliceDt = total / subSlices;
 
     const clkComp = this.doc.components.find((c) => c.defId === 'clock');
-    const clkRealStep = clkComp ? Math.max(0, Math.min(0.1, realDtSec)) / subSlices : 0;
+    const clkRealStep = clkComp ? Math.max(0, Math.min(1.0, realDtSec)) / subSlices : 0;
     const clkHalfPeriod = clkComp
       ? 0.5 / Math.max(0.1, Math.min(4096, Number(clkComp.params.frequency ?? 2)))
       : 0;
-
-    const hasAnalog = this.analogSolver.hasActiveMatrix();
-    const isMixed = this.bridge?.isMixedSignal() ?? false;
 
     for (let i = 0; i < subSlices; i++) {
       let digitalChanged = false;

@@ -57,6 +57,34 @@ test.describe('CircuitForge Responsive Visual & Interaction Verification', () =>
     await expect(page.getByTitle('7400 Quad NAND')).toBeVisible();
     await search.fill('');
 
+    // Verify smooth wheel zoom + Zoom In / Out / Reset controls
+    await expect(page.getByText('135%')).toBeVisible();
+    await page.getByLabel('Zoom in').click();
+    await expect(page.getByText('162%')).toBeVisible();
+    await page.getByLabel('Zoom out').click();
+    await expect(page.getByText('135%')).toBeVisible();
+    const canvas = page.locator('canvas.cf-canvas');
+    const cbox = await canvas.boundingBox();
+    if (cbox) {
+      await page.mouse.move(cbox.x + cbox.width / 2, cbox.y + cbox.height / 2);
+      await page.mouse.wheel(0, -100);
+      await page.waitForTimeout(100);
+    }
+    await page.getByLabel('Reset view').click();
+    await expect(page.getByText('135%')).toBeVisible();
+
+    // Verify smooth Simulation Speed Increase / Decrease controls stay stable
+    await expect(page.getByText('5 ms/s')).toBeVisible();
+    await page.getByLabel('Faster simulation').click();
+    await expect(page.getByText('10 ms/s')).toBeVisible();
+    await page.getByLabel('Faster simulation').click();
+    await expect(page.getByText('20 ms/s')).toBeVisible();
+    await page.waitForTimeout(250);
+    await page.getByLabel('Slower simulation').click();
+    await expect(page.getByText('10 ms/s')).toBeVisible();
+    await page.getByLabel('Slower simulation').click();
+    await expect(page.getByText('5 ms/s')).toBeVisible();
+
     // Load Mixed-Signal RC -> 7414 Schmitt -> Counter -> 7-Seg demo via Settings modal
     await page.getByLabel('Settings').click();
     await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();

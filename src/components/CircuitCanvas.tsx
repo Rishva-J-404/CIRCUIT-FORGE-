@@ -144,12 +144,50 @@ export function CircuitCanvas() {
         case 'l':
           store.setToolMode('wire');
           break;
+        case '=':
+        case '+': {
+          e.preventDefault();
+          const rect = canvasRef.current?.getBoundingClientRect();
+          if (rect) store.zoomAt(rect.width / 2, rect.height / 2, 1.15, rect.width, rect.height);
+          break;
+        }
+        case '-': {
+          e.preventDefault();
+          const rect = canvasRef.current?.getBoundingClientRect();
+          if (rect) store.zoomAt(rect.width / 2, rect.height / 2, 1 / 1.15, rect.width, rect.height);
+          break;
+        }
         default:
           break;
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Native non-passive wheel handler prevents browser tab zoom and smooths trackpad deltas
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const deltaScale = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 160 : 1;
+      const dy = Math.max(-120, Math.min(120, e.deltaY * deltaScale));
+      if (dy === 0) return;
+      const sensitivity = e.ctrlKey ? 0.004 : 0.0018;
+      const factor = Math.exp(-dy * sensitivity);
+      useCircuitStore.getState().zoomAt(
+        e.clientX - rect.left,
+        e.clientY - rect.top,
+        factor,
+        rect.width,
+        rect.height
+      );
+    };
+    canvas.addEventListener('wheel', onWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', onWheel);
   }, []);
 
   // Subscribe to simulation frames and drive 60fps animation loop when running
@@ -481,10 +519,14 @@ export function CircuitCanvas() {
     if (pointersRef.current.size === 2 && pinchDistRef.current !== null) {
       const [p1, p2] = Array.from(pointersRef.current.values());
       const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-      if (dist > 0) {
-        const factor = dist / pinchDistRef.current;
+      if (dist > 0 && pinchDistRef.current > 0) {
+        const rawFactor = dist / pinchDistRef.current;
+        const factor = Math.max(0.8, Math.min(1.25, rawFactor));
         pinchDistRef.current = dist;
-        store.zoomAt((p1.x + p2.x) / 2, (p1.y + p2.y) / 2, factor, size.width, size.height);
+        const rect = canvasRef.current?.getBoundingClientRect();
+        const vw = rect?.width || size.width;
+        const vh = rect?.height || size.height;
+        store.zoomAt((p1.x + p2.x) / 2, (p1.y + p2.y) / 2, factor, vw, vh);
       }
       return;
     }
@@ -590,12 +632,6 @@ export function CircuitCanvas() {
     dragRef.current = { kind: 'none' };
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    const local = toLocalScreen(e.clientX, e.clientY);
-    const factor = e.deltaY < 0 ? 1.12 : 0.89;
-    useCircuitStore.getState().zoomAt(local.x, local.y, factor, size.width, size.height);
-  };
-
   return (
     <div ref={wrapRef} className="cf-canvas-wrap">
       <canvas
@@ -607,7 +643,6 @@ export function CircuitCanvas() {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        onWheel={handleWheel}
       />
       <ParameterEditor />
       <AnalogRotaryDial />

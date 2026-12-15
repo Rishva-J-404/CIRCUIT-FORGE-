@@ -691,8 +691,19 @@
 }
 
 @media (max-width: 520px) {
-  .cf-sim-label {
+  .cf-sim-label,
+  .cf-hide-xs {
     display: none;
+  }
+
+  .cf-bottombar {
+    padding: 0 4px;
+    gap: 4px;
+  }
+
+  .cf-bottombar .cf-btn-icon {
+    width: 28px;
+    height: 30px;
   }
 
   .cf-param-card {

@@ -16,7 +16,13 @@ import { formatSI } from '@/core/units';
 import { COMPONENT_DEF_MAP } from '@/registry/componentCatalog';
 import { useCircuitStore } from '@/store/circuitStore';
 
-const SPEED_STEPS = [0.0005, 0.001, 0.005, 0.02, 0.1, 0.5, 1];
+const SPEED_STEPS = [
+  100e-6, 200e-6, 500e-6,
+  1e-3, 2e-3, 5e-3,
+  10e-3, 20e-3, 50e-3,
+  100e-3, 200e-3, 500e-3,
+  1
+];
 
 export function BottomActionBar() {
   const selectedIds = useCircuitStore((s) => s.selectedComponentIds);
@@ -38,6 +44,7 @@ export function BottomActionBar() {
   const toggleSimRunning = useCircuitStore((s) => s.toggleSimRunning);
   const rewindSimulation = useCircuitStore((s) => s.rewindSimulation);
   const setSimSpeed = useCircuitStore((s) => s.setSimSpeed);
+  const setCamera = useCircuitStore((s) => s.setCamera);
   const resetCamera = useCircuitStore((s) => s.resetCamera);
   const undo = useCircuitStore((s) => s.undo);
   const redo = useCircuitStore((s) => s.redo);
@@ -56,10 +63,23 @@ export function BottomActionBar() {
   const isWireProbed =
     singleWireId && probes.some((p) => p.targetType === 'node' && p.targetId === singleWireId);
 
-  const cycleSpeed = () => {
-    const idx = SPEED_STEPS.findIndex((s) => s >= simSpeed - 1e-9);
-    const next = SPEED_STEPS[(idx + 1) % SPEED_STEPS.length];
-    setSimSpeed(next);
+  const stepSpeed = (dir: -1 | 1) => {
+    let closest = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < SPEED_STEPS.length; i++) {
+      const d = Math.abs(Math.log10(SPEED_STEPS[i]) - Math.log10(Math.max(1e-6, simSpeed)));
+      if (d < bestDist) {
+        bestDist = d;
+        closest = i;
+      }
+    }
+    const nextIdx = Math.max(0, Math.min(SPEED_STEPS.length - 1, closest + dir));
+    setSimSpeed(SPEED_STEPS[nextIdx]);
+  };
+
+  const adjustZoom = (factor: number) => {
+    const newZoom = Math.min(4, Math.max(0.25, zoom * factor));
+    setCamera({ zoom: newZoom });
   };
 
   return (
@@ -144,7 +164,29 @@ export function BottomActionBar() {
             </button>
           </>
         ) : (
-          <span className="cf-status-pill">Zoom {Math.round(zoom * 100)}%</span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+            <button
+              type="button"
+              className="cf-btn-icon cf-hide-xs"
+              title="Zoom out (-)"
+              aria-label="Zoom out"
+              disabled={zoom <= 0.255}
+              onClick={() => adjustZoom(1 / 1.2)}
+            >
+              −
+            </button>
+            <span className="cf-status-pill" title="Current canvas zoom">{Math.round(zoom * 100)}%</span>
+            <button
+              type="button"
+              className="cf-btn-icon cf-hide-xs"
+              title="Zoom in (+)"
+              aria-label="Zoom in"
+              disabled={zoom >= 3.99}
+              onClick={() => adjustZoom(1.2)}
+            >
+              +
+            </button>
+          </div>
         )}
       </div>
 
@@ -168,15 +210,32 @@ export function BottomActionBar() {
         >
           <RotateCcw size={16} />
         </button>
-        <button
-          type="button"
-          className="cf-btn cf-btn-ghost"
-          title="Cycle simulation speed (S)"
-          onClick={cycleSpeed}
-        >
-          <Clock size={14} />
-          <span>{formatSI(simSpeed, 's/s')}</span>
-        </button>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+          <button
+            type="button"
+            className="cf-btn-icon"
+            title="Decrease simulation speed"
+            aria-label="Slower simulation"
+            disabled={simSpeed <= SPEED_STEPS[0] * 1.01}
+            onClick={() => stepSpeed(-1)}
+          >
+            −
+          </button>
+          <span className="cf-status-pill" title="Simulated time per real second" style={{ minWidth: 68, justifyContent: 'center', gap: 4 }}>
+            <Clock size={12} />
+            {formatSI(simSpeed, 's/s')}
+          </span>
+          <button
+            type="button"
+            className="cf-btn-icon"
+            title="Increase simulation speed"
+            aria-label="Faster simulation"
+            disabled={simSpeed >= SPEED_STEPS[SPEED_STEPS.length - 1] * 0.99}
+            onClick={() => stepSpeed(1)}
+          >
+            +
+          </button>
+        </div>
       </div>
 
       <div className="cf-bottom-group">

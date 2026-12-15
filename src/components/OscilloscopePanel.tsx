@@ -62,6 +62,7 @@ export function OscilloscopePanel() {
           className="cf-scope-delta-pill"
           title="Click or drag horizontally to adjust timebase"
           onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
             dragStartXRef.current = e.clientX;
             dragStartWinRef.current = windowSec;
           }}
@@ -76,6 +77,9 @@ export function OscilloscopePanel() {
             if (dragStartXRef.current !== null && Math.abs(e.clientX - dragStartXRef.current) < 4) {
               cycleWindow();
             }
+            dragStartXRef.current = null;
+          }}
+          onPointerCancel={() => {
             dragStartXRef.current = null;
           }}
         >

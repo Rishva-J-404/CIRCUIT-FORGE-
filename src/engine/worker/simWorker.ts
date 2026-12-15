@@ -26,9 +26,13 @@ function postFrame(frame: SimFrameSnapshot) {
 
 function ensureTimer() {
   if (running && timer === null) {
+    let lastTickMs = performance.now();
     timer = setInterval(() => {
-      // 16ms UI frame at current simSpeed
-      const frame = engine.advance(0.016 * simSpeed, 8);
+      const now = performance.now();
+      const realDt = Math.min(0.05, Math.max(0.004, (now - lastTickMs) / 1000));
+      lastTickMs = now;
+      const clockScale = Math.max(0.05, Math.min(20, simSpeed / 0.005));
+      const frame = engine.advance(realDt * simSpeed, 8, realDt * clockScale);
       postFrame(frame);
     }, 16);
   } else if (!running && timer !== null) {
