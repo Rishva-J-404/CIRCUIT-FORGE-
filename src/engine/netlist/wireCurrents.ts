@@ -1,18 +1,18 @@
 import { ComponentInstance, Point, WireSegment } from '@/core/types';
 import { getComponentWorldPins, pointKey } from '@/core/wireGeometry';
+import { solveLinearSystem } from '@/engine/analog/linearSolve';
 import { COMPONENT_DEF_MAP } from '@/registry/componentCatalog';
 
 /**
- * Solve KCL current flow along every individual WireSegment from known component pin currents.
- * Uses leaf-peeling on wire trees (O(E) linear time) with simple loop fallback.
- * Returns signed current (positive = from (x1,y1) toward (x2,y2)) keyed by wire.id.
+ * Solve KCL current flow along every individual WireSegment from exact pin injections
+ * (+ = current entering the wire network from a component pin).
+ * Uses O(E) leaf-peeling on tree segments and an exact local Kirchhoff Wire-Conductance Laplacian
+ * on any remaining cyclic/parallel-branch clusters (so multi-LED parallel joints always conserve KCL).
  */
 export function computeWireSegmentCurrents(
   wires: WireSegment[],
   components: ComponentInstance[],
-  branchCurrents: Map<string, number>,
-  nodeVoltages: Float64Array,
-  pinNodeMap: Map<string, number>,
+  pinCurrents: Map<string, number>,
   dacPinCurrents?: Map<string, number>
 ): Map<string, number> {
   const result = new Map<string, number>();
@@ -21,6 +21,7 @@ export function computeWireSegmentCurrents(
   // 1. Accumulate net current injected INTO wire network at each grid coordinate
   const coordInject = new Map<string, number>();
   const addInject = (pt: Point, amps: number) => {
+    if (Math.abs(amps) < 1e-12) return;
     const k = pointKey(pt);
     coordInject.set(k, (coordInject.get(k) ?? 0) + amps);
   };
@@ -29,31 +30,14 @@ export function computeWireSegmentCurrents(
     const def = COMPONENT_DEF_MAP.get(c.defId);
     if (!def) continue;
     const pins = getComponentWorldPins(c, def);
-    const cur = branchCurrents.get(c.id) ?? 0;
-
-      if (pins.length === 2 && def.domain !== 'digital') {
-        addInject(pins[0], -cur);
-        addInject(pins[1], cur);
-      } else if (c.defId === 'ground' && pins.length >= 1) {
-        // Ground sinks whatever residual current enters it
-      } else if (pins.length === 3 && c.defId === 'potentiometer') {
-        const va = nodeVoltages[pinNodeMap.get(`${c.id}:a`) ?? 0] ?? 0;
-        const vb = nodeVoltages[pinNodeMap.get(`${c.id}:b`) ?? 0] ?? 0;
-        const vw = nodeVoltages[pinNodeMap.get(`${c.id}:w`) ?? 0] ?? 0;
-        const rTot = Math.max(1e-3, Number(c.params.resistance ?? 10000));
-        const frac = Math.min(0.99, Math.max(0.01, Number(c.params.wiper ?? 50) / 100));
-        const ia = (va - vw) / (rTot * frac);
-        const ib = (vb - vw) / (rTot * (1 - frac));
-        addInject(pins[0], -ia);
-        addInject(pins[1], -ib);
-        addInject(pins[2], ia + ib);
-      }
+    for (const p of pins) {
+      const iAnalog = pinCurrents.get(`${c.id}:${p.id}`);
+      if (iAnalog !== undefined) addInject(p, iAnalog);
       if (dacPinCurrents) {
-        for (const p of pins) {
-          const iDac = dacPinCurrents.get(`${c.id}:${p.id}`);
-          if (iDac !== undefined) addInject(p, iDac);
-        }
+        const iDac = dacPinCurrents.get(`${c.id}:${p.id}`);
+        if (iDac !== undefined) addInject(p, iDac);
       }
+    }
   }
 
   // 2. Build adjacency graph over wire segments
@@ -61,6 +45,10 @@ export function computeWireSegmentCurrents(
   for (const w of wires) {
     const k1 = pointKey({ x: w.x1, y: w.y1 });
     const k2 = pointKey({ x: w.x2, y: w.y2 });
+    if (k1 === k2) {
+      result.set(w.id, 0);
+      continue;
+    }
     const l1 = adj.get(k1) ?? [];
     l1.push({ wire: w, otherKey: k2, dir: 1 });
     adj.set(k1, l1);
@@ -70,10 +58,10 @@ export function computeWireSegmentCurrents(
     adj.set(k2, l2);
   }
 
-  // Ground coordinates act as slack sinks so tree peeling leaves them for last
+  // Ground coordinates serve as KCL slack reference for any residual imbalance
   const groundKeys = new Set<string>();
   for (const c of components) {
-    if (c.defId === 'ground') {
+    if (c.defId === 'ground' || c.defId === 'digital_ground') {
       const def = COMPONENT_DEF_MAP.get(c.defId);
       if (def) {
         for (const p of getComponentWorldPins(c, def)) {
@@ -98,6 +86,7 @@ export function computeWireSegmentCurrents(
   const residual = new Map(coordInject);
   const resolved = new Set<string>();
 
+  // Peel tree branches cleanly in O(E)
   while (queue.length > 0) {
     const k = queue.shift()!;
     const edges = adj.get(k) ?? [];
@@ -105,9 +94,9 @@ export function computeWireSegmentCurrents(
     if (!activeEdge) continue;
 
     const inj = residual.get(k) ?? 0;
-    // Current flowing from k -> otherKey equals inj; convert to canonical x1,y1 -> x2,y2 sign
     result.set(activeEdge.wire.id, inj * activeEdge.dir);
     resolved.add(activeEdge.wire.id);
+    residual.set(k, 0);
 
     residual.set(activeEdge.otherKey, (residual.get(activeEdge.otherKey) ?? 0) + inj);
     const nextDeg = (remainingDeg.get(activeEdge.otherKey) ?? 1) - 1;
@@ -117,19 +106,89 @@ export function computeWireSegmentCurrents(
     }
   }
 
-  // Fallback for any non-tree remaining segments (e.g. ground leaves or wire loops)
-  for (const w of wires) {
-    if (resolved.has(w.id)) continue;
+  // 3. Solve remaining non-tree clusters (ground trees & parallel LED/joint loops) via Kirchhoff Laplacian L*phi = I
+  const remainingWires = wires.filter((w) => !resolved.has(w.id));
+  if (remainingWires.length === 0) return result;
+
+  const remAdj = new Map<string, Array<{ wire: WireSegment; otherKey: string }>>();
+  for (const w of remainingWires) {
     const k1 = pointKey({ x: w.x1, y: w.y1 });
     const k2 = pointKey({ x: w.x2, y: w.y2 });
-    const i1 = residual.get(k1) ?? 0;
-    const i2 = residual.get(k2) ?? 0;
-    if (groundKeys.has(k2) && !groundKeys.has(k1)) {
-      result.set(w.id, i1);
-    } else if (groundKeys.has(k1) && !groundKeys.has(k2)) {
-      result.set(w.id, -i2);
-    } else {
-      result.set(w.id, Math.abs(i1) >= Math.abs(i2) ? i1 : -i2);
+    const l1 = remAdj.get(k1) ?? [];
+    l1.push({ wire: w, otherKey: k2 });
+    remAdj.set(k1, l1);
+    const l2 = remAdj.get(k2) ?? [];
+    l2.push({ wire: w, otherKey: k1 });
+    remAdj.set(k2, l2);
+  }
+
+  const visitedVerts = new Set<string>();
+  for (const startKey of remAdj.keys()) {
+    if (visitedVerts.has(startKey)) continue;
+    const clusterVerts: string[] = [];
+    const clusterEdges: WireSegment[] = [];
+    const seenEdgeIds = new Set<string>();
+    const bfs = [startKey];
+    visitedVerts.add(startKey);
+
+    while (bfs.length > 0) {
+      const u = bfs.shift()!;
+      clusterVerts.push(u);
+      for (const e of remAdj.get(u) ?? []) {
+        if (!seenEdgeIds.has(e.wire.id)) {
+          seenEdgeIds.add(e.wire.id);
+          clusterEdges.push(e.wire);
+        }
+        if (!visitedVerts.has(e.otherKey)) {
+          visitedVerts.add(e.otherKey);
+          bfs.push(e.otherKey);
+        }
+      }
+    }
+
+    if (clusterVerts.length < 2) continue;
+
+    // Pick a Ground vertex as reference potential phi=0 if present, otherwise clusterVerts[0]
+    const refKey = clusterVerts.find((v) => groundKeys.has(v)) ?? clusterVerts[0];
+    const unknowns = clusterVerts.filter((v) => v !== refKey);
+    const idxMap = new Map<string, number>();
+    unknowns.forEach((v, idx) => idxMap.set(v, idx));
+
+    const N = unknowns.length;
+    if (N === 0) continue;
+
+    const A = new Float64Array(N * N);
+    const b = new Float64Array(N);
+    const phi = new Float64Array(N);
+
+    for (const v of unknowns) {
+      b[idxMap.get(v)!] = residual.get(v) ?? 0;
+    }
+
+    for (const w of clusterEdges) {
+      const k1 = pointKey({ x: w.x1, y: w.y1 });
+      const k2 = pointKey({ x: w.x2, y: w.y2 });
+      const i1 = idxMap.get(k1);
+      const i2 = idxMap.get(k2);
+      if (i1 !== undefined) A[i1 * N + i1] += 1;
+      if (i2 !== undefined) A[i2 * N + i2] += 1;
+      if (i1 !== undefined && i2 !== undefined) {
+        A[i1 * N + i2] -= 1;
+        A[i2 * N + i1] -= 1;
+      }
+    }
+
+    // Solve Laplacian potential differences so every edge flow I = phi(k1) - phi(k2) obeys exact KCL at joints
+    if (solveLinearSystem(N, A, b, phi)) {
+      const getPhi = (k: string) => {
+        const idx = idxMap.get(k);
+        return idx === undefined ? 0 : phi[idx];
+      };
+      for (const w of clusterEdges) {
+        const k1 = pointKey({ x: w.x1, y: w.y1 });
+        const k2 = pointKey({ x: w.x2, y: w.y2 });
+        result.set(w.id, getPhi(k1) - getPhi(k2));
+      }
     }
   }
 

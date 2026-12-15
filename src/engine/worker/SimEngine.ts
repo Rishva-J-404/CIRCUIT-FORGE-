@@ -37,6 +37,7 @@ export interface SimFrameSnapshot {
   branchCurrents: Record<string, number>;
   glowIntensity: Record<string, number>;
   wireLogic?: Record<string, DigitalWireState>;
+  pinLogic?: Record<string, string>;
   digitalDisplays?: Record<string, Record<string, unknown>>;
   digitalOscillating?: boolean;
   digitalTick?: number;
@@ -56,6 +57,8 @@ export class SimEngine {
   private topologySig = '';
   private cachedNetlistPinObj: Record<string, number> = {};
   private cachedNetlistWireObj: Record<string, number> = {};
+  private cachedDigitalFlowVersion = -1;
+  private cachedDigitalWireCurrents: Record<string, number> = {};
   private scopeWindowSec = 0.05; // 50 ms default window
   private history: Array<{ t: number; values: Map<string, number> }> = [];
   private maxHistoryPoints = 4000;
@@ -98,6 +101,7 @@ export class SimEngine {
       this.digitalSolver.setDocument(this.doc);
       this.settleInitialMixed();
       this.history = [];
+      this.cachedDigitalFlowVersion = -1;
       if (this.lastAnalogSnap) this.recordScopePoint(this.lastAnalogSnap);
     } else {
       const compMap = new Map(this.doc.components.map((c) => [c.id, c]));
@@ -330,21 +334,40 @@ export class SimEngine {
     const snap = this.lastAnalogSnap;
     const isMixed = this.bridge?.isMixedSignal() ?? false;
     const hasAnalog = this.analogSolver?.hasActiveMatrix() ?? false;
-    const wireCurrents: Record<string, number> = {};
+    let wireCurrents: Record<string, number> = {};
     if (hasAnalog || isMixed) {
       const dacCurrents =
         isMixed && this.bridge
           ? this.bridge.getDacPinCurrents(this.digitalSolver, snap.nodeVoltages, this.doc.thresholds)
           : undefined;
+      const digFlow = this.digitalSolver.getActiveSignalFlowInjections();
+      const mergedPinCurrents = new Map(snap.pinCurrents);
+      for (const [k, v] of digFlow) {
+        if (!mergedPinCurrents.has(k) && !dacCurrents?.has(k)) {
+          mergedPinCurrents.set(k, v);
+        }
+      }
       const wireCurrentsMap = computeWireSegmentCurrents(
         this.doc.wires,
         this.doc.components,
-        snap.branchCurrents,
-        snap.nodeVoltages,
-        this.netlist.pinNodeMap,
+        mergedPinCurrents,
         dacCurrents
       );
       for (const [k, v] of wireCurrentsMap) wireCurrents[k] = v;
+    } else {
+      const ver = this.digitalSolver.getStateVersion();
+      if (this.cachedDigitalFlowVersion !== ver) {
+        const flowMap = computeWireSegmentCurrents(
+          this.doc.wires,
+          this.doc.components,
+          this.digitalSolver.getActiveSignalFlowInjections()
+        );
+        const obj: Record<string, number> = {};
+        for (const [k, v] of flowMap) obj[k] = v;
+        this.cachedDigitalWireCurrents = obj;
+        this.cachedDigitalFlowVersion = ver;
+      }
+      wireCurrents = this.cachedDigitalWireCurrents;
     }
 
     const wireNodeMap = this.cachedNetlistWireObj;
@@ -386,6 +409,7 @@ export class SimEngine {
       branchCurrents,
       glowIntensity,
       wireLogic: this.digitalSolver.getWireStates(),
+      pinLogic: this.digitalSolver.getPinLogicStates(),
       digitalDisplays: this.digitalSolver.getDisplayStates(),
       digitalOscillating: this.digitalSolver.isOscillating(),
       digitalTick: this.digitalSolver.getSimTick(),

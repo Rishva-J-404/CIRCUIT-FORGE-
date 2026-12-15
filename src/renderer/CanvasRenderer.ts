@@ -267,12 +267,35 @@ export function renderCircuitCanvas(
     });
     ctx.restore();
 
-    // Terminal dots colored by live pin node voltage
+    // Terminal dots colored by live analog voltage OR digital 4-state logic level
     const worldPins = getComponentWorldPins(inst, def);
     for (const pin of worldPins) {
-      const nId = overlay.simFrame?.pinNodeMap[`${inst.id}:${pin.id}`];
+      const key = `${inst.id}:${pin.id}`;
+      const pState = overlay.simFrame?.pinLogic?.[key];
+      const nId = overlay.simFrame?.pinNodeMap[key];
       const v = nId !== undefined ? overlay.simFrame?.nodeVoltages[nId] ?? 0 : 0;
-      ctx.fillStyle = selected ? '#FFFF00' : overlay.simFrame ? voltageToColor(v) : '#8080FF';
+      let pinColor = '#8080FF';
+      if (selected) {
+        pinColor = '#FFFF00';
+      } else if (overlay.simFrame) {
+        if (Math.abs(v) > 0.15) {
+          pinColor = voltageToColor(v);
+        } else if (pState) {
+          pinColor =
+            pState === 'E'
+              ? '#FF4D4F'
+              : pState === '1'
+                ? '#40EA40'
+                : pState === 'Z'
+                  ? '#4BA3FF'
+                  : pState === 'BUS'
+                    ? '#3FD98D'
+                    : '#595959';
+        } else {
+          pinColor = voltageToColor(v);
+        }
+      }
+      ctx.fillStyle = pinColor;
       ctx.beginPath();
       ctx.arc(pin.x, pin.y, 2.3, 0, Math.PI * 2);
       ctx.fill();

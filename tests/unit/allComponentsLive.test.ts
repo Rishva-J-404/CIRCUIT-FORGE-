@@ -346,4 +346,76 @@ describe('All Catalog Components Live Matrix Verification', () => {
     solver.propagate();
     expect(solver.getPortValue('y', 'in')).toEqual(knownValue(8, 0x7fn));
   });
+
+  it('routes KCL current accurately out of DC through parallel LED T-joints and loops', () => {
+    // 5V -> trunk -> joint -> parallel (R1 220 + LED1) || (R2 440 + LED2) -> Ground joint -> V1:neg
+    const v1 = { ...createDefaultInstance(COMPONENT_DEF_MAP.get('dc_source')!, 'v1', 0, 0), params: { waveform: 'dc', dc: 5 } };
+    const gnd = createDefaultInstance(COMPONENT_DEF_MAP.get('ground')!, 'g0', 0, 140);
+    const r1 = { ...createDefaultInstance(COMPONENT_DEF_MAP.get('resistor')!, 'r1', 150, -30), params: { resistance: 220 } };
+    const l1: ComponentInstance = { id: 'l1', defId: 'led', x: 260, y: 0, facing: 90, flipX: false, label: 'LED1', params: { wavelength: 520, vf: 2, ifNominal: 0.02 } };
+    const r2 = { ...createDefaultInstance(COMPONENT_DEF_MAP.get('resistor')!, 'r2', 350, -30), params: { resistance: 440 } };
+    const l2: ComponentInstance = { id: 'l2', defId: 'led', x: 460, y: 0, facing: 90, flipX: false, label: 'LED2', params: { wavelength: 640, vf: 2, ifNominal: 0.02 } };
+
+    // T-joint at (100, -30) splitting to R1:a (120, -30) and bypassing down/right to R2:a (320, -30)
+    const wires: WireSegment[] = [
+      { id: 'w_dc_up', x1: 0, y1: -30, x2: 100, y2: -30 }, // V1:pos -> joint (100, -30)
+      { id: 'w_br1_in', x1: 100, y1: -30, x2: 120, y2: -30 }, // joint -> R1:a
+      { id: 'w_r1_l1_a', x1: 180, y1: -30, x2: 260, y2: -30 }, // R1:b -> L1:a
+      { id: 'w_l1_ret', x1: 260, y1: 30, x2: 260, y2: 90 }, // L1:k -> bottom rail
+      { id: 'w_br2_up', x1: 100, y1: -30, x2: 100, y2: -70 }, // joint -> top bypass
+      { id: 'w_br2_h', x1: 100, y1: -70, x2: 320, y2: -70 },
+      { id: 'w_br2_dn', x1: 320, y1: -70, x2: 320, y2: -30 }, // -> R2:a
+      { id: 'w_r2_l2', x1: 380, y1: -30, x2: 460, y2: -30 }, // R2:b -> L2:a
+      { id: 'w_l2_ret', x1: 460, y1: 30, x2: 460, y2: 90 }, // L2:k -> bottom rail
+      { id: 'w_bot_21', x1: 460, y1: 90, x2: 260, y2: 90 },
+      { id: 'w_bot_10', x1: 260, y1: 90, x2: 0, y2: 90 },
+      { id: 'w_dc_neg', x1: 0, y1: 30, x2: 0, y2: 90 },
+      { id: 'w_gnd', x1: 0, y1: 90, x2: 0, y2: 130 }
+    ];
+
+    const engine = new SimEngine();
+    const snap = engine.setDocument(makeDoc([v1, gnd, r1, l1, r2, l2], wires));
+    const iTrunk = snap.wireCurrents['w_dc_up'];
+    const iBr1 = snap.wireCurrents['w_br1_in'];
+    const iBr2 = snap.wireCurrents['w_br2_up'];
+    const iReturn = snap.wireCurrents['w_bot_10'];
+
+    // Forward direction out of V1:pos -> splits cleanly at joint (100, -30) -> both LEDs glow -> merges along return
+    expect(iTrunk).toBeGreaterThan(0.015);
+    expect(iBr1).toBeGreaterThan(0.01);
+    expect(iBr2).toBeGreaterThan(0.005);
+    expect(Math.abs(iTrunk - (iBr1 + iBr2))).toBeLessThan(1e-5);
+    expect(Math.abs(iReturn - (iBr1 + iBr2))).toBeLessThan(1e-5);
+    expect(snap.glowIntensity['l1']).toBeGreaterThan(0.4);
+    expect(snap.glowIntensity['l2']).toBeGreaterThan(0.2);
+  });
+
+  it('flows active digital signal through T-joints directly into glowing digital lights without a DC source', () => {
+    const pwr = createDefaultInstance(COMPONENT_DEF_MAP.get('constant')!, 'src1', 0, 0);
+    pwr.params = { width: 1, value: '1' };
+    const led1 = createDefaultInstance(COMPONENT_DEF_MAP.get('digital_led')!, 'dl1', 160, -40);
+    const led2 = createDefaultInstance(COMPONENT_DEF_MAP.get('digital_led')!, 'dl2', 160, 40);
+
+    // Pure-digital T-joint (80, 0) feeding both LEDs with NO analog DC source
+    const wires: WireSegment[] = [
+      { id: 'dw_trunk', x1: 20, y1: 0, x2: 80, y2: 0 },
+      { id: 'dw_up', x1: 80, y1: 0, x2: 80, y2: -40 },
+      { id: 'dw_top', x1: 80, y1: -40, x2: 140, y2: -40 },
+      { id: 'dw_dn', x1: 80, y1: 0, x2: 80, y2: 40 },
+      { id: 'dw_bot', x1: 80, y1: 40, x2: 140, y2: 40 }
+    ];
+
+    const engine = new SimEngine();
+    const snap = engine.setDocument(makeDoc([pwr, led1, led2], wires));
+    expect(snap.digitalDisplays?.dl1?.lit).toBe(true);
+    expect(snap.digitalDisplays?.dl2?.lit).toBe(true);
+    expect(snap.pinLogic?.['dl1:in']).toBe('1');
+    expect(snap.pinLogic?.['dl2:in']).toBe('1');
+    // Trunk flow feeds positively toward the joint and splits equally into both lights!
+    expect(snap.wireCurrents['dw_trunk']).toBeGreaterThan(0.005);
+    expect(snap.wireCurrents['dw_top']).toBeGreaterThan(0.002);
+    expect(snap.wireCurrents['dw_bot']).toBeGreaterThan(0.002);
+    expect(Math.abs(snap.wireCurrents['dw_trunk'] - (snap.wireCurrents['dw_top'] + snap.wireCurrents['dw_bot']))).toBeLessThan(1e-6);
+  });
 });
+

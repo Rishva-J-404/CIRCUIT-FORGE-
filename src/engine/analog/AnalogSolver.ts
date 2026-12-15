@@ -23,7 +23,8 @@ export interface AnalogSnapshot {
   dt: number;
   converged: boolean;
   nodeVoltages: Float64Array;
-  branchCurrents: Map<string, number>; // signed current from first pin -> second pin
+  branchCurrents: Map<string, number>; // signed component scalar magnitude
+  pinCurrents: Map<string, number>; // `${compId}:${pinId}` -> current leaving pin INTO wire network (A)
   componentPower: Map<string, number>;
   glowIntensity: Map<string, number>;
 }
@@ -721,8 +722,14 @@ export class AnalogSolver {
     }
 
     const branchCurrents = new Map<string, number>();
+    const pinCurrents = new Map<string, number>();
     const componentPower = new Map<string, number>();
     const glowIntensity = new Map<string, number>();
+
+    const setTwoPin = (cid: string, pIn: string, pOut: string, curIntoFirstPin: number) => {
+      pinCurrents.set(`${cid}:${pIn}`, -curIntoFirstPin);
+      pinCurrents.set(`${cid}:${pOut}`, curIntoFirstPin);
+    };
 
     for (const c of this.components) {
       let cur = 0;
@@ -734,6 +741,20 @@ export class AnalogSolver {
         const r = Math.max(1e-6, Number(c.params.resistance ?? 220));
         cur = (va - vb) / r;
         pwr = (va - vb) * cur;
+        setTwoPin(c.id, 'a', 'b', cur);
+      } else if (c.defId === 'potentiometer') {
+        const va = voltages[this.pinNode(c.id, 'a')];
+        const vb = voltages[this.pinNode(c.id, 'b')];
+        const vw = voltages[this.pinNode(c.id, 'w')];
+        const rTot = Math.max(1e-3, Number(c.params.resistance ?? 10000));
+        const frac = Math.min(0.99, Math.max(0.01, Number(c.params.wiper ?? 50) / 100));
+        const ia = (va - vw) / (rTot * frac);
+        const ib = (vb - vw) / (rTot * (1 - frac));
+        pinCurrents.set(`${c.id}:a`, -ia);
+        pinCurrents.set(`${c.id}:b`, -ib);
+        pinCurrents.set(`${c.id}:w`, ia + ib);
+        cur = ia;
+        pwr = (va - vw) * ia + (vb - vw) * ib;
       } else if (c.defId === 'lamp') {
         const va = voltages[this.pinNode(c.id, 'a')];
         const vb = voltages[this.pinNode(c.id, 'b')];
@@ -743,19 +764,31 @@ export class AnalogSolver {
         cur = (va - vb) / r;
         pwr = (va - vb) * cur;
         glowIntensity.set(c.id, Math.min(1.4, Math.max(0, pwr / pNom)));
+        setTwoPin(c.id, 'a', 'b', cur);
       } else if (c.defId === 'capacitor' || c.defId === 'polarized_capacitor') {
         const st = this.capStates.get(c.id);
         cur = st?.iPrev ?? 0;
+        setTwoPin(c.id, 'a', 'b', cur);
       } else if (c.defId === 'inductor') {
         const row = this.branchRowMap.get(c.id)!;
         cur = this.xLastAccepted[row] ?? 0;
+        setTwoPin(c.id, 'a', 'b', cur);
       } else if (c.defId === 'dc_source') {
         const row = this.branchRowMap.get(c.id)!;
-        // Delivered current out of + terminal
+        // Delivered current OUT of + terminal into the external wire network
         cur = -(this.xLastAccepted[row] ?? 0);
         const vp = voltages[this.pinNode(c.id, 'pos')];
         const vn = voltages[this.pinNode(c.id, 'neg')];
         pwr = (vp - vn) * cur;
+        pinCurrents.set(`${c.id}:pos`, cur);
+        pinCurrents.set(`${c.id}:neg`, -cur);
+      } else if (c.defId === 'current_source') {
+        cur = Number(c.params.current ?? 0.01);
+        const vp = voltages[this.pinNode(c.id, 'pos')];
+        const vn = voltages[this.pinNode(c.id, 'neg')];
+        pwr = (vp - vn) * cur;
+        pinCurrents.set(`${c.id}:pos`, cur);
+        pinCurrents.set(`${c.id}:neg`, -cur);
       } else if (c.defId === 'diode' || c.defId === 'zener' || c.defId === 'led') {
         const va = voltages[this.pinNode(c.id, 'a')];
         const vk = voltages[this.pinNode(c.id, 'k')];
@@ -774,11 +807,86 @@ export class AnalogSolver {
           ).current;
         }
         pwr = vd * cur;
+        setTwoPin(c.id, 'a', 'k', cur);
       } else if (c.defId === 'switch_spst' || c.defId === 'button_no' || c.defId === 'amperemeter') {
         const va = voltages[this.pinNode(c.id, 'a')];
         const vb = voltages[this.pinNode(c.id, 'b')];
         const g = c.defId === 'amperemeter' || Boolean(c.params.closed) ? 1e3 : 1e-9;
         cur = (va - vb) * g;
+        setTwoPin(c.id, 'a', 'b', cur);
+      } else if (c.defId === 'switch_spdt') {
+        const vCom = voltages[this.pinNode(c.id, 'com')];
+        const vNo = voltages[this.pinNode(c.id, 'no')];
+        const vNc = voltages[this.pinNode(c.id, 'nc')];
+        const posB = c.params.position === 'b';
+        const iNo = (vCom - vNo) * (posB ? 1e-9 : 1e3);
+        const iNc = (vCom - vNc) * (posB ? 1e3 : 1e-9);
+        pinCurrents.set(`${c.id}:com`, -(iNo + iNc));
+        pinCurrents.set(`${c.id}:no`, iNo);
+        pinCurrents.set(`${c.id}:nc`, iNc);
+        cur = posB ? iNc : iNo;
+      } else if (c.defId === 'relay') {
+        const vc1 = voltages[this.pinNode(c.id, 'c1')];
+        const vc2 = voltages[this.pinNode(c.id, 'c2')];
+        const rCoil = Math.max(1, Number(c.params.rcoil ?? 200));
+        const iCoil = (vc1 - vc2) / rCoil;
+        const vs1 = voltages[this.pinNode(c.id, 's1')];
+        const vs2 = voltages[this.pinNode(c.id, 's2')];
+        const closed = this.relayStates.get(c.id) ?? false;
+        const iSw = (vs1 - vs2) * (closed ? 1e3 : 1e-9);
+        setTwoPin(c.id, 'c1', 'c2', iCoil);
+        setTwoPin(c.id, 's1', 's2', iSw);
+        cur = iSw;
+      } else if (c.defId === 'transformer') {
+        const row = this.branchRowMap.get(c.id)!;
+        const iSec = this.xLastAccepted[row] ?? 0;
+        const n = Math.max(0.01, Number(c.params.ratio ?? 1));
+        pinCurrents.set(`${c.id}:p1`, n * iSec);
+        pinCurrents.set(`${c.id}:p2`, -n * iSec);
+        pinCurrents.set(`${c.id}:s1`, -iSec);
+        pinCurrents.set(`${c.id}:s2`, iSec);
+        cur = iSec;
+      } else if (c.defId === 'vcvs') {
+        const row = this.branchRowMap.get(c.id)!;
+        const iOut = -(this.xLastAccepted[row] ?? 0);
+        pinCurrents.set(`${c.id}:op`, iOut);
+        pinCurrents.set(`${c.id}:on`, -iOut);
+        cur = iOut;
+      } else if (c.defId === 'vccs') {
+        const vcp = voltages[this.pinNode(c.id, 'cp')];
+        const vcn = voltages[this.pinNode(c.id, 'cn')];
+        const gm = Number(c.params.gm ?? 0.01);
+        cur = gm * (vcp - vcn);
+        setTwoPin(c.id, 'op', 'on', cur);
+      } else if (c.defId === 'opamp') {
+        const row = this.branchRowMap.get(c.id)!;
+        const iOut = -(this.xLastAccepted[row] ?? 0);
+        pinCurrents.set(`${c.id}:out`, iOut);
+        cur = iOut;
+      } else if (c.defId === 'npn' || c.defId === 'pnp') {
+        const sgn = c.defId === 'pnp' ? -1 : 1;
+        const vb = voltages[this.pinNode(c.id, 'b')];
+        const vc = voltages[this.pinNode(c.id, 'c')];
+        const ve = voltages[this.pinNode(c.id, 'e')];
+        const beta = Math.max(5, Number(c.params.beta ?? 100));
+        const em = evalBjtEbersMoll(sgn * (vb - ve), sgn * (vb - vc), beta, 1e-14);
+        const ib = sgn * (em.ibe + em.ibc);
+        const ic = sgn * (-em.ibc + em.ice);
+        const ie = -(ib + ic);
+        pinCurrents.set(`${c.id}:b`, -ib);
+        pinCurrents.set(`${c.id}:c`, -ic);
+        pinCurrents.set(`${c.id}:e`, -ie);
+        cur = ic;
+      } else if (c.defId === 'nmos' || c.defId === 'pmos') {
+        const sgn = c.defId === 'pmos' ? -1 : 1;
+        const vg = voltages[this.pinNode(c.id, 'g')];
+        const vd = voltages[this.pinNode(c.id, 'd')];
+        const vs = voltages[this.pinNode(c.id, 's')];
+        const vth = Number(c.params.vth ?? (c.defId === 'pmos' ? -1.5 : 1.5));
+        const kp = Math.max(1e-6, Number(c.params.kp ?? 0.05));
+        const m = evalMosfetLevel1(sgn * (vg - vs), sgn * (vd - vs), Math.abs(vth), kp);
+        cur = sgn * m.ids;
+        setTwoPin(c.id, 'd', 's', cur);
       }
 
       branchCurrents.set(c.id, cur);
@@ -791,6 +899,7 @@ export class AnalogSolver {
       converged,
       nodeVoltages: voltages,
       branchCurrents,
+      pinCurrents,
       componentPower,
       glowIntensity
     };

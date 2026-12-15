@@ -203,6 +203,14 @@ export class DigitalSolver {
   private cachedWireStates: Record<string, DigitalWireState> = {};
   private cachedDisplaysVersion = -1;
   private cachedDisplays: Record<string, Record<string, unknown>> = {};
+  private cachedPinLogicVersion = -1;
+  private cachedPinLogic: Record<string, '0' | '1' | 'Z' | 'E' | 'BUS'> = {};
+  private cachedFlowVersion = -1;
+  private cachedFlowInject = new Map<string, number>();
+
+  getStateVersion(): number {
+    return this.stateVersion;
+  }
 
   constructor(opts: DigitalSolverOptions) {
     this.resolvePins = opts.resolvePins;
@@ -812,6 +820,77 @@ export class DigitalSolver {
     this.cachedDisplays = out;
     this.cachedDisplaysVersion = this.stateVersion;
     return out;
+  }
+
+  getPinLogicStates(): Record<string, '0' | '1' | 'Z' | 'E' | 'BUS'> {
+    if (this.cachedPinLogicVersion === this.stateVersion) {
+      return this.cachedPinLogic;
+    }
+    const out: Record<string, '0' | '1' | 'Z' | 'E' | 'BUS'> = {};
+    for (const [key, cp] of this.compiledPins) {
+      if (this.geomWidthMismatch.has(cp.geomNetId)) {
+        out[key] = 'E';
+        continue;
+      }
+      const base = this.threadOffset.get(cp.geomNetId);
+      if (base === undefined) {
+        out[key] = 'Z';
+        continue;
+      }
+      if (cp.bitWidth === 1) {
+        const bit = this.threadValues.get(this.findThread(base)) ?? BIT_Z;
+        out[key] = bit === BIT_ONE ? '1' : bit === BIT_ZERO ? '0' : bit === BIT_Z ? 'Z' : 'E';
+      } else {
+        const val = this.getPortValue(cp.compId, cp.pinId);
+        out[key] = val.error !== 0n ? 'E' : val.unknown !== 0n ? 'Z' : 'BUS';
+      }
+    }
+    this.cachedPinLogic = out;
+    this.cachedPinLogicVersion = this.stateVersion;
+    return out;
+  }
+
+  getActiveSignalFlowInjections(): Map<string, number> {
+    if (this.cachedFlowVersion === this.stateVersion) {
+      return this.cachedFlowInject;
+    }
+    const flow = new Map<string, number>();
+    const driversByNet = new Map<number, string[]>();
+    const sinksByNet = new Map<number, string[]>();
+
+    for (const [key, cp] of this.compiledPins) {
+      if (!cp.connected) continue;
+      if (cp.role === 'output') {
+        const drvVal = this.externalDrivers.get(key) ?? this.pinOutputs.get(key);
+        if (drvVal && drvVal.error === 0n && drvVal.unknown === 0n && drvVal.value !== 0n) {
+          const list = driversByNet.get(cp.geomNetId) ?? [];
+          list.push(key);
+          driversByNet.set(cp.geomNetId, list);
+        }
+      } else if (cp.role === 'input') {
+        const base = this.threadOffset.get(cp.geomNetId);
+        const bit = base !== undefined ? this.threadValues.get(this.findThread(base)) : undefined;
+        if (bit === BIT_ONE || (cp.bitWidth > 1 && base !== undefined)) {
+          const list = sinksByNet.get(cp.geomNetId) ?? [];
+          list.push(key);
+          sinksByNet.set(cp.geomNetId, list);
+        }
+      }
+    }
+
+    for (const [netId, drivers] of driversByNet) {
+      const sinks = sinksByNet.get(netId);
+      if (!sinks || sinks.length === 0) continue;
+      const totalFlow = 0.008;
+      const perDriver = totalFlow / drivers.length;
+      const perSink = -totalFlow / sinks.length;
+      for (const dk of drivers) flow.set(dk, (flow.get(dk) ?? 0) + perDriver);
+      for (const sk of sinks) flow.set(sk, (flow.get(sk) ?? 0) + perSink);
+    }
+
+    this.cachedFlowInject = flow;
+    this.cachedFlowVersion = this.stateVersion;
+    return flow;
   }
 
   getPinSummary(compId: string, pinId: string): LogicValue {
