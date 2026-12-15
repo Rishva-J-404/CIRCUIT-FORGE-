@@ -2,6 +2,20 @@
 
 Original mixed-signal analog + digital schematic simulator web application built with React 19, TypeScript, Vite, Zustand, and HTML5 Canvas2D, featuring an interactive dark oscilloscope workbench paired with full 4-state digital logic tools.
 
+## Live Simulation Video & Screenshots
+
+> Click the preview below or open [circuitforge-demo.webm](docs/screenshots/circuitforge-demo.webm) (`1280×800` Playwright recording) to watch live analog current flow, glowing LEDs, oscilloscope waveforms, zoom/speed controls, `74xx` IC search, mixed-signal `RC → 7414 Schmitt → Counter → 7-Seg` simulation, Chronogram analyzer, and local IndexedDB workspace saving.
+
+<video src="docs/screenshots/circuitforge-demo.webm" controls muted loop playsinline width="100%">
+  <a href="docs/screenshots/circuitforge-demo.webm">Watch Simulation Demo (circuitforge-demo.webm)</a>
+</video>
+
+[![CircuitForge Simulation Demo — Click to play circuitforge-demo.webm](docs/screenshots/verify-desktop-1440x900.png)](docs/screenshots/circuitforge-demo.webm)
+
+| Desktop (`1440×900`) | Tablet (`768×1024`) | Mobile (`390×844`) |
+|---|---|---|
+| [![Desktop Workspace](docs/screenshots/verify-desktop-1440x900.png)](docs/screenshots/verify-desktop-1440x900.png) | [![Tablet Parameter Editor & Rotary Dial](docs/screenshots/verify-tablet-768x1024.png)](docs/screenshots/verify-tablet-768x1024.png) | [![Mobile Responsive Layout](docs/screenshots/verify-mobile-390x844.png)](docs/screenshots/verify-mobile-390x844.png) |
+
 ## Architecture Overview
 
 - **Analog Engine (`src/engine/analog/`)**: Modified Nodal Analysis (MNA) linear solver, Newton-Raphson nonlinear solver with SPICE `pnjlim`/`fetlim` limiting, Gmin stepping fallback, Backward-Euler / Trapezoidal reactive integration with LTE adaptive timestepping, Shockley diodes/LEDs/Zeners, Ebers-Moll BJTs, Level-1 MOSFETs, Op-Amps, transformers, relays, switches, and waveform sources (`DC`, `Sine`, `Pulse`, `Square`, `Triangle`, `Sweep`).
@@ -22,7 +36,8 @@ Original mixed-signal analog + digital schematic simulator web application built
 npm install
 npm run dev        # local dev server
 npm run typecheck  # TypeScript check
-npm test           # Vitest unit & integration suite
+npm test           # Vitest unit & integration suite (13 files, 65 tests)
+npm run test:e2e   # Playwright responsive & simulation recording suite
 npm run build      # Production build + PWA service worker
 ```
 
